@@ -110,7 +110,7 @@ export default function CameraPresetBar({
 
       <p className="rounded-lg bg-[#0e1526]/90 px-3 py-1 text-xs text-slate-200">
         {isSeatedMode
-          ? `Human-Eye Seat View (${seatedSeatId}) · Click "Leave Seat" or any overview button to exit`
+          ? `Human-Eye Seat View (${seatedSeatId}) · Subtle head & neck motion · Move cursor to glance`
           : `${hallOrGround} · Drag to orbit · Scroll to zoom · Click any blue seat`}
       </p>
     </div>

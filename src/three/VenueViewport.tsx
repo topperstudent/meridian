@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { EventItem, VenueLocationOption } from '../data/events';
 import { formatINR, type SeatData } from '../utils/bookingLogic';
 import {
+  animateDynamicSeats,
   applySeatMeshState,
   buildVenueScene,
   type BuiltVenueScene,
@@ -70,6 +71,16 @@ export default function VenueViewport({
     controls: OrbitControls;
     venue: BuiltVenueScene | null;
     hoveredMesh: THREE.Mesh | null;
+    seatedAnchor: {
+      active: boolean;
+      basePos: THREE.Vector3;
+      baseLook: THREE.Vector3;
+      enteredAt: number;
+      pointerX: number;
+      pointerY: number;
+      smoothPointerX: number;
+      smoothPointerY: number;
+    };
     requestRender: () => void;
     flyTo: (pos: THREE.Vector3, lookAt: THREE.Vector3) => void;
   } | null>(null);
@@ -152,6 +163,24 @@ export default function VenueViewport({
       timeoutId = window.setTimeout(poll, 5);
     }
 
+    const seatedAnchor = {
+      active: false,
+      basePos: new THREE.Vector3(),
+      baseLook: new THREE.Vector3(),
+      enteredAt: 0,
+      pointerX: 0,
+      pointerY: 0,
+      smoothPointerX: 0,
+      smoothPointerY: 0,
+    };
+
+    const _forwardVec = new THREE.Vector3();
+    const _rightVec = new THREE.Vector3();
+    const _upVec = new THREE.Vector3();
+    const _worldUp = new THREE.Vector3(0, 1, 0);
+    const _swayPos = new THREE.Vector3();
+    const _swayLook = new THREE.Vector3();
+
     function requestRender() {
       if (disposed) return;
       if (renderBusy) {
@@ -165,6 +194,7 @@ export default function VenueViewport({
         renderDirty = false;
         const dt = Math.min((now - lastFrameTime) / 1000, 0.1);
         lastFrameTime = now;
+        const nowSec = now * 0.001;
 
         if (camTransition.active) {
           const alpha = 1 - Math.exp(-6.5 * Math.max(dt, 0.016));
@@ -183,13 +213,66 @@ export default function VenueViewport({
         }
 
         if (isSeatedViewRef.current) {
-          // Steady human-eye view: look straight at target without OrbitControls clamping
-          camera.lookAt(controls.target);
+          if (!camTransition.active && seatedAnchor.active) {
+            // Subtle natural human breathing & neck micro-movement ("only a little")
+            const ramp = Math.min(1, Math.max(0, (now - seatedAnchor.enteredAt) / 600));
+            const dampAlpha = 1 - Math.exp(-5.0 * Math.max(dt, 0.016));
+            seatedAnchor.smoothPointerX +=
+              (seatedAnchor.pointerX - seatedAnchor.smoothPointerX) * dampAlpha;
+            seatedAnchor.smoothPointerY +=
+              (seatedAnchor.pointerY - seatedAnchor.smoothPointerY) * dampAlpha;
+
+            _forwardVec.copy(seatedAnchor.baseLook).sub(seatedAnchor.basePos);
+            const lookDist = Math.max(1, _forwardVec.length());
+            _forwardVec.normalize();
+            _rightVec.crossVectors(_forwardVec, _worldUp).normalize();
+            _upVec.crossVectors(_rightVec, _forwardVec).normalize();
+
+            const breathY = Math.sin(nowSec * 1.15) * 0.011 * ramp;
+            const swayX = Math.sin(nowSec * 0.42) * 0.014 * ramp;
+            const yawRad =
+              (Math.sin(nowSec * 0.55) * 0.026 +
+                Math.sin(nowSec * 0.23) * 0.012 +
+                seatedAnchor.smoothPointerX * 0.065) *
+              ramp;
+            const pitchRad =
+              (Math.sin(nowSec * 0.41 + 0.8) * 0.011 +
+                seatedAnchor.smoothPointerY * 0.042) *
+              ramp;
+
+            _swayPos
+              .copy(seatedAnchor.basePos)
+              .addScaledVector(_upVec, breathY)
+              .addScaledVector(_rightVec, swayX);
+            _swayLook
+              .copy(seatedAnchor.baseLook)
+              .addScaledVector(_rightVec, lookDist * Math.tan(yawRad))
+              .addScaledVector(_upVec, lookDist * Math.tan(pitchRad));
+
+            camera.position.copy(_swayPos);
+            camera.lookAt(_swayLook);
+          } else {
+            camera.lookAt(controls.target);
+          }
         } else {
           const controlsChanged = controls.update();
           if (controlsChanged && controls.enableDamping) {
             renderDirty = true;
           }
+        }
+
+        const rtNow = runtimeRef.current;
+        let seatsAnimating = false;
+        if (rtNow?.venue) {
+          seatsAnimating = animateDynamicSeats(rtNow.venue.seatMeshes, rtNow.hoveredMesh, nowSec);
+          rtNow.venue.animate?.(nowSec);
+        }
+
+        if (
+          !isSoftwareGl &&
+          (isSeatedViewRef.current || seatsAnimating || Boolean(rtNow?.venue?.animate))
+        ) {
+          renderDirty = true;
         }
 
         renderer.render(scene, camera);
@@ -299,6 +382,12 @@ export default function VenueViewport({
       if (!rt || !rt.venue) return;
 
       if (isSeatedViewRef.current) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          seatedAnchor.pointerX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          seatedAnchor.pointerY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+          requestRender();
+        }
         if (rt.hoveredMesh) {
           const prev = rt.hoveredMesh;
           rt.hoveredMesh = null;
@@ -416,6 +505,7 @@ export default function VenueViewport({
       controls,
       venue: null,
       hoveredMesh: null,
+      seatedAnchor,
       requestRender,
       flyTo,
     };
@@ -455,6 +545,7 @@ export default function VenueViewport({
     if (!rt) return;
 
     isSeatedViewRef.current = false;
+    rt.seatedAnchor.active = false;
     rt.controls.enabled = true;
 
     if (rt.venue) {
@@ -520,10 +611,12 @@ export default function VenueViewport({
 
     if (cameraCommand.mode === 'overview') {
       isSeatedViewRef.current = false;
+      rt.seatedAnchor.active = false;
       rt.controls.enabled = true;
       rt.flyTo(rt.venue.presets.overview.position, rt.venue.presets.overview.target);
     } else if (cameraCommand.mode === 'front') {
       isSeatedViewRef.current = false;
+      rt.seatedAnchor.active = false;
       rt.controls.enabled = true;
       rt.flyTo(rt.venue.presets.front.position, rt.venue.presets.front.target);
     } else if (cameraCommand.mode === 'zoomIn' || cameraCommand.mode === 'zoomOut') {
@@ -548,8 +641,16 @@ export default function VenueViewport({
       const eyePos = seatPos.clone().addScaledVector(forwardDir, 0.36);
       eyePos.y = seat.baseY + 1.22;
 
-      // Lock OrbitControls into steady human-eye seated POV
+      // Lock OrbitControls into human-eye seated POV with subtle natural neck micro-motion
       isSeatedViewRef.current = true;
+      rt.seatedAnchor.active = true;
+      rt.seatedAnchor.basePos.copy(eyePos);
+      rt.seatedAnchor.baseLook.copy(lookVec);
+      rt.seatedAnchor.enteredAt = performance.now();
+      rt.seatedAnchor.pointerX = 0;
+      rt.seatedAnchor.pointerY = 0;
+      rt.seatedAnchor.smoothPointerX = 0;
+      rt.seatedAnchor.smoothPointerY = 0;
       rt.controls.enabled = false;
       rt.flyTo(eyePos, lookVec);
     }

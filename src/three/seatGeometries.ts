@@ -5,24 +5,24 @@ import type { SeatData } from '../utils/bookingLogic';
 export const SEAT_PALETTES = {
   available: {
     color: 0x0ea5e9,
-    emissive: 0x052852,
-    emissiveIntensity: 0.28,
-    roughness: 0.42,
-    metalness: 0.12,
+    emissive: 0x063268,
+    emissiveIntensity: 0.34,
+    roughness: 0.34,
+    metalness: 0.22,
   },
   hover: {
     color: 0x38bdf8,
     emissive: 0x0284c7,
-    emissiveIntensity: 0.9,
-    roughness: 0.25,
-    metalness: 0.18,
+    emissiveIntensity: 1.05,
+    roughness: 0.18,
+    metalness: 0.28,
   },
   selected: {
     color: 0xf59e0b,
     emissive: 0xd97706,
-    emissiveIntensity: 0.95,
-    roughness: 0.24,
-    metalness: 0.18,
+    emissiveIntensity: 1.05,
+    roughness: 0.18,
+    metalness: 0.28,
   },
   booked: {
     color: 0x451a22,
@@ -43,10 +43,10 @@ export function applySeatMeshState(mesh: THREE.Mesh, isHovered: boolean): void {
     yOffset = 0;
   } else if (seat.status === 'selected') {
     palette = SEAT_PALETTES.selected;
-    yOffset = isHovered ? 0.18 : 0.12;
+    yOffset = isHovered ? 0.2 : 0.14;
   } else if (isHovered) {
     palette = SEAT_PALETTES.hover;
-    yOffset = 0.1;
+    yOffset = 0.12;
   }
 
   const mat = mesh.material as THREE.MeshStandardMaterial;
@@ -56,6 +56,36 @@ export function applySeatMeshState(mesh: THREE.Mesh, isHovered: boolean): void {
   mat.roughness = palette.roughness;
   mat.metalness = palette.metalness;
   mesh.position.y = seat.baseY + yOffset;
+}
+
+export function animateDynamicSeats(
+  seatMeshes: THREE.Mesh[],
+  hoveredMesh: THREE.Mesh | null,
+  elapsedSec: number
+): boolean {
+  let active = false;
+
+  for (let i = 0; i < seatMeshes.length; i++) {
+    const mesh = seatMeshes[i];
+    const seat = mesh.userData.seat as SeatData | undefined;
+    if (!seat) continue;
+
+    if (seat.status === 'selected') {
+      active = true;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      const hoverBoost = mesh === hoveredMesh ? 0.05 : 0;
+      const wave = Math.sin(elapsedSec * 3.4 + i * 0.45);
+      mesh.position.y = seat.baseY + 0.15 + hoverBoost + wave * 0.042;
+      mat.emissiveIntensity = 0.96 + Math.sin(elapsedSec * 4.2 + i * 0.5) * 0.28;
+    } else if (mesh === hoveredMesh && seat.status === 'available') {
+      active = true;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      mesh.position.y = seat.baseY + 0.12 + Math.sin(elapsedSec * 5.2) * 0.025;
+      mat.emissiveIntensity = 1.05 + Math.sin(elapsedSec * 6.0) * 0.22;
+    }
+  }
+
+  return active;
 }
 
 function createRoundedRectShape(w: number, h: number, r: number): THREE.Shape {
@@ -90,68 +120,84 @@ function mergeNonIndexedParts(parts: THREE.BufferGeometry[]): THREE.BufferGeomet
 export function createStandardSeatGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
 
-  const basePlate = new THREE.CylinderGeometry(0.16, 0.18, 0.04, 10);
-  basePlate.translate(0, 0.02, 0);
+  const basePlate = new THREE.CylinderGeometry(0.16, 0.19, 0.045, 12);
+  basePlate.translate(0, 0.022, 0);
   parts.push(basePlate);
 
-  const pedestal = new THREE.CylinderGeometry(0.07, 0.09, 0.24, 8);
+  const pedestal = new THREE.CylinderGeometry(0.072, 0.095, 0.24, 10);
   pedestal.translate(0, 0.16, 0);
   parts.push(pedestal);
 
-  const cushionShape = createRoundedRectShape(0.5, 0.44, 0.08);
+  const cushionShape = createRoundedRectShape(0.51, 0.45, 0.09);
   const cushion = new THREE.ExtrudeGeometry(cushionShape, {
-    depth: 0.08,
+    depth: 0.085,
     bevelEnabled: true,
-    bevelThickness: 0.03,
-    bevelSize: 0.03,
-    bevelSegments: 1,
-    curveSegments: 3,
+    bevelThickness: 0.032,
+    bevelSize: 0.032,
+    bevelSegments: 2,
+    curveSegments: 4,
   });
   cushion.rotateX(Math.PI / 2);
   cushion.translate(0, 0.35, 0.04);
   parts.push(cushion);
 
-  const backShape = createRoundedRectShape(0.48, 0.46, 0.09);
+  const backShape = createRoundedRectShape(0.49, 0.47, 0.1);
   const backrest = new THREE.ExtrudeGeometry(backShape, {
-    depth: 0.065,
+    depth: 0.07,
     bevelEnabled: true,
-    bevelThickness: 0.028,
-    bevelSize: 0.028,
-    bevelSegments: 1,
-    curveSegments: 3,
+    bevelThickness: 0.03,
+    bevelSize: 0.03,
+    bevelSegments: 2,
+    curveSegments: 4,
   });
   backrest.rotateX(-0.15);
   backrest.translate(0, 0.58, -0.2);
   parts.push(backrest);
 
-  const headShape = createRoundedRectShape(0.38, 0.14, 0.05);
-  const headrest = new THREE.ExtrudeGeometry(headShape, {
-    depth: 0.055,
-    bevelEnabled: true,
-    bevelThickness: 0.025,
-    bevelSize: 0.025,
-    bevelSegments: 1,
-    curveSegments: 3,
-  });
-  headrest.rotateX(-0.08);
-  headrest.translate(0, 0.88, -0.22);
-  parts.push(headrest);
-
-  const armShape = createRoundedRectShape(0.06, 0.38, 0.025);
-  [-0.27, 0.27].forEach((ax) => {
-    const armTop = new THREE.ExtrudeGeometry(armShape, {
-      depth: 0.045,
+  // Ergonomic side bolsters for crisp 4D specular definition
+  const bolsterShape = createRoundedRectShape(0.075, 0.42, 0.03);
+  [-0.225, 0.225].forEach((bx) => {
+    const bolster = new THREE.ExtrudeGeometry(bolsterShape, {
+      depth: 0.075,
       bevelEnabled: true,
-      bevelThickness: 0.015,
-      bevelSize: 0.015,
+      bevelThickness: 0.02,
+      bevelSize: 0.02,
       bevelSegments: 1,
       curveSegments: 2,
     });
+    bolster.rotateX(-0.15);
+    bolster.translate(bx, 0.59, -0.155);
+    parts.push(bolster);
+  });
+
+  const headShape = createRoundedRectShape(0.39, 0.15, 0.06);
+  const headrest = new THREE.ExtrudeGeometry(headShape, {
+    depth: 0.06,
+    bevelEnabled: true,
+    bevelThickness: 0.028,
+    bevelSize: 0.028,
+    bevelSegments: 2,
+    curveSegments: 4,
+  });
+  headrest.rotateX(-0.08);
+  headrest.translate(0, 0.89, -0.22);
+  parts.push(headrest);
+
+  const armShape = createRoundedRectShape(0.065, 0.39, 0.028);
+  [-0.275, 0.275].forEach((ax) => {
+    const armTop = new THREE.ExtrudeGeometry(armShape, {
+      depth: 0.048,
+      bevelEnabled: true,
+      bevelThickness: 0.016,
+      bevelSize: 0.016,
+      bevelSegments: 2,
+      curveSegments: 3,
+    });
     armTop.rotateX(Math.PI / 2);
-    armTop.translate(ax, 0.48, 0.02);
+    armTop.translate(ax, 0.485, 0.02);
     parts.push(armTop);
 
-    const armPost = new THREE.CylinderGeometry(0.025, 0.03, 0.16, 6);
+    const armPost = new THREE.CylinderGeometry(0.025, 0.032, 0.16, 8);
     armPost.translate(ax, 0.38, 0.1);
     parts.push(armPost);
   });

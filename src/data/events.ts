@@ -1,6 +1,6 @@
-export type VenueType = 'cinema' | 'football' | 'show';
+export type VenueType = 'cinema' | 'football' | 'basketball' | 'show';
 
-export type EventCategory = 'Movies' | 'Football' | 'Shows';
+export type EventCategory = 'Movies' | 'Football' | 'Basketball' | 'Shows';
 
 export type VenueVibeKey = 'crimson' | 'cobalt' | 'emerald';
 
@@ -26,6 +26,7 @@ export interface VenueLocationOption {
   vibe: VenueVibeKey;
   distanceKmByArea: Record<string, number>;
   showtimes: string[];
+  seatCount?: number;
   accentHex?: string;
   tierPrices?: TierPrices;
   ownerId?: string;
@@ -338,6 +339,21 @@ export const EVENTS: EventItem[] = [
         },
         showtimes: ['19:30 Kick-off'],
       },
+      {
+        id: 'dy-patil-stadium-navi',
+        name: 'DY Patil Stadium Ground',
+        areaTag: 'Nerul · Navi Mumbai',
+        hallOrGround: 'Championship Bowl · North & South',
+        features: 'FIFA World Cup Turf · Cantilever Roof · Dual LED Scoreboards',
+        vibe: 'crimson',
+        distanceKmByArea: {
+          'mumbai-bandra': 16.4,
+          'mumbai-andheri': 21.5,
+          'bengaluru-indiranagar': 19.0,
+          'delhi-saket': 22.0,
+        },
+        showtimes: ['19:30 Kick-off'],
+      },
     ],
   },
   {
@@ -393,6 +409,131 @@ export const EVENTS: EventItem[] = [
         },
         showtimes: ['20:00 Kick-off'],
       },
+      {
+        id: 'ambedkar-ground-delhi',
+        name: 'Ambedkar Heritage Football Ground',
+        areaTag: 'Delhi Gate · Central NCR',
+        hallOrGround: 'East & West Stands',
+        features: 'Classic Bowl Sightlines · Floodlit Pitch · Fan Zone',
+        vibe: 'cobalt',
+        distanceKmByArea: {
+          'mumbai-bandra': 21.2,
+          'mumbai-andheri': 22.4,
+          'bengaluru-indiranagar': 18.8,
+          'delhi-saket': 8.2,
+        },
+        showtimes: ['20:00 Kick-off'],
+      },
+    ],
+  },
+  {
+    id: 'ind-basketball-mumbai-delhi',
+    title: 'Mumbai Surge vs Delhi Capitals Five',
+    subtitle: 'Pro Hardwood Classic · Courtside 4D Sightlines & Center Jumbotron',
+    category: 'Basketball',
+    venueType: 'basketball',
+    venueName: 'NSCI Dome Hardwood Court · Worli',
+    city: 'Mumbai',
+    dateLabel: 'Sat, 12 Dec · Tip-off Night',
+    showtimes: ['19:00 Tip-off', '21:15 Late Tip-off'],
+    image: '/src/assets/images/basketball_arena_night_1796548121549.jpg',
+    metaLine: 'Pro Basketball League · 4 Quarters · Courtside VIP & Bowl',
+    startingPrice: 800,
+    matchMeta: {
+      competition: 'INDIAN PRO BASKETBALL · HARDWOOD SERIES',
+      homeTeam: 'Mumbai Surge',
+      awayTeam: 'Delhi Capitals Five',
+      homeShort: 'MUM',
+      awayShort: 'DEL',
+      homeColor: '#0284c7',
+      awayColor: '#ea580c',
+    },
+    venues: [
+      {
+        id: 'nsci-dome-hoops',
+        name: 'NSCI Dome Hardwood Court',
+        areaTag: 'Worli Sea Face, Mumbai',
+        hallOrGround: 'Center Court · 4D Hardwood Bowl',
+        features: 'FIBA Maple Hardwood · 4-Sided Center Jumbotron · Courtside VIP',
+        vibe: 'cobalt',
+        distanceKmByArea: {
+          'mumbai-bandra': 6.8,
+          'mumbai-andheri': 12.4,
+          'bengaluru-indiranagar': 16.0,
+          'delhi-saket': 18.5,
+        },
+        showtimes: ['19:00 Tip-off', '21:15 Late Tip-off'],
+      },
+      {
+        id: 'andheri-hoops-arena',
+        name: 'Andheri Indoor Sports Complex',
+        areaTag: 'Andheri West, Mumbai',
+        hallOrGround: 'Pro Court A · Tiered Arena',
+        features: 'Glass Backboards · Shot-Clock Overhead Rig · Lower Bowl Seating',
+        vibe: 'crimson',
+        distanceKmByArea: {
+          'mumbai-bandra': 7.1,
+          'mumbai-andheri': 1.5,
+          'bengaluru-indiranagar': 17.5,
+          'delhi-saket': 20.0,
+        },
+        showtimes: ['19:00 Tip-off', '21:15 Late Tip-off'],
+      },
+    ],
+  },
+  {
+    id: 'ind-basketball-blr-chn',
+    title: 'Bengaluru Ballers vs Chennai Kings',
+    subtitle: 'Southern Hardwood Derby · Fast-Break Baseline & Sideline Bowl',
+    category: 'Basketball',
+    venueType: 'basketball',
+    venueName: 'Kanteerava Indoor Hardwood Arena · Bengaluru',
+    city: 'Bengaluru',
+    dateLabel: 'Sun, 13 Dec · Championship Tip-off',
+    showtimes: ['18:30 Tip-off', '20:45 Tip-off'],
+    image: '/src/assets/images/basketball_arena_night_1796548121549.jpg',
+    metaLine: 'Southern Hardwood Cup · 4 Quarters · Glass Stanchions',
+    startingPrice: 800,
+    matchMeta: {
+      competition: 'SOUTHERN HARDWOOD DERBY · GAME 3',
+      homeTeam: 'Bengaluru Ballers',
+      awayTeam: 'Chennai Kings',
+      homeShort: 'BLR',
+      awayShort: 'CHN',
+      homeColor: '#e11d48',
+      awayColor: '#eab308',
+    },
+    venues: [
+      {
+        id: 'kanteerava-hoops-blr',
+        name: 'Kanteerava Indoor Hardwood Arena',
+        areaTag: 'Sampangi Rama Nagar, Bengaluru',
+        hallOrGround: 'Indoor Pro Bowl · Court 1',
+        features: 'NBA-Grade Maple Deck · Courtside Hospitality · Overhead Cube',
+        vibe: 'crimson',
+        distanceKmByArea: {
+          'mumbai-bandra': 15.0,
+          'mumbai-andheri': 17.2,
+          'bengaluru-indiranagar': 3.4,
+          'delhi-saket': 19.0,
+        },
+        showtimes: ['18:30 Tip-off', '20:45 Tip-off'],
+      },
+      {
+        id: 'igi-arena-delhi',
+        name: 'Indira Gandhi Indoor Arena',
+        areaTag: 'ITO · New Delhi NCR',
+        hallOrGround: 'Championship Hardwood · Bowl',
+        features: '360° Arena Risers · LED Ribbon Fascia · Courtside VIP',
+        vibe: 'emerald',
+        distanceKmByArea: {
+          'mumbai-bandra': 20.4,
+          'mumbai-andheri': 22.0,
+          'bengaluru-indiranagar': 18.2,
+          'delhi-saket': 6.4,
+        },
+        showtimes: ['18:30 Tip-off', '20:45 Tip-off'],
+      },
     ],
   },
   {
@@ -436,6 +577,21 @@ export const EVENTS: EventItem[] = [
           'mumbai-andheri': 12.8,
           'bengaluru-indiranagar': 15.0,
           'delhi-saket': 16.2,
+        },
+        showtimes: ['20:00 Doors'],
+      },
+      {
+        id: 'palace-grounds-blr',
+        name: 'Palace Grounds Amphitheater',
+        areaTag: 'Sadashivanagar, Bengaluru',
+        hallOrGround: 'Open Arena · Grand Stage',
+        features: 'Dual IMAG Screens · Tiered Acoustic Bowl · VIP Lounge Floor',
+        vibe: 'emerald',
+        distanceKmByArea: {
+          'mumbai-bandra': 16.0,
+          'mumbai-andheri': 18.0,
+          'bengaluru-indiranagar': 4.8,
+          'delhi-saket': 17.0,
         },
         showtimes: ['20:00 Doors'],
       },

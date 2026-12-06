@@ -1,56 +1,81 @@
-import { useMemo } from 'react';
-import { CheckCircle2, Download, ShieldCheck, Ticket, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import QRCode from 'qrcode';
+import {
+  Ban,
+  CheckCircle2,
+  Download,
+  QrCode,
+  ShieldCheck,
+  Ticket,
+  User,
+  X,
+} from 'lucide-react';
 import { EVENTS } from '../data/events';
-import { formatINR, type ConfirmedBooking } from '../utils/bookingLogic';
+import { safeFetchJson } from '../utils/apiClient';
+import {
+  formatINR,
+  type BookingPaymentStatus,
+  type ConfirmedBooking,
+} from '../utils/bookingLogic';
 
 interface TicketPassModalProps {
   booking: ConfirmedBooking;
   onClose: () => void;
+  onBookingUpdated?: (updated: ConfirmedBooking) => void;
+  onCancelBooking?: (booking: ConfirmedBooking) => Promise<{ ok: boolean; error?: string }>;
 }
 
-function buildQrGrid(seedText: string, size = 13): boolean[][] {
-  let h = 2166136261 >>> 0;
-  for (let i = 0; i < seedText.length; i++) {
-    h ^= seedText.charCodeAt(i);
-    h = Math.imul(h, 16777619);
+function getStatusBadgeInfo(booking: ConfirmedBooking): {
+  label: string;
+  headerClass: string;
+  pillClass: string;
+  pngLabel: string;
+} {
+  const status: BookingPaymentStatus =
+    booking.paymentStatus ?? (booking.isDemo ? 'demo' : 'paid_test');
+
+  if (status === 'cancelled') {
+    return {
+      label: 'CANCELLED · SEATS RELEASED',
+      headerClass: 'text-rose-300',
+      pillClass: 'border-rose-200 bg-rose-50 text-rose-800',
+      pngLabel: 'MERIDIAN E-TICKET  ·  CANCELLED',
+    };
   }
-  const grid: boolean[][] = [];
-  for (let r = 0; r < size; r++) {
-    const row: boolean[] = [];
-    for (let c = 0; c < size; c++) {
-      const inTopLeft = r < 4 && c < 4;
-      const inTopRight = r < 4 && c >= size - 4;
-      const inBottomLeft = r >= size - 4 && c < 4;
-      if (inTopLeft || inTopRight || inBottomLeft) {
-        const lr = r < 4 ? r : r - (size - 4);
-        const lc = c < 4 ? c : c - (size - 4);
-        row.push(
-          lr === 0 ||
-            lr === 3 ||
-            lc === 0 ||
-            lc === 3 ||
-            (lr === 1 && lc === 1) ||
-            (lr === 2 && lc === 2)
-        );
-      } else {
-        h ^= (r * 31 + c * 17) >>> 0;
-        h = Math.imul(h, 16777619);
-        row.push((h & 1) === 1);
-      }
-    }
-    grid.push(row);
+  if (status === 'redeemed') {
+    return {
+      label: 'REDEEMED · CHECKED IN',
+      headerClass: 'text-sky-300',
+      pillClass: 'border-sky-200 bg-sky-50 text-sky-900',
+      pngLabel: 'MERIDIAN E-TICKET  ·  REDEEMED',
+    };
   }
-  return grid;
+  if (status === 'demo' || booking.isDemo) {
+    return {
+      label: 'DEMO · TEST SANDBOX',
+      headerClass: 'text-amber-300',
+      pillClass: 'border-amber-200 bg-amber-50 text-amber-900',
+      pngLabel: 'MERIDIAN DEMO PASS  ·  UNVERIFIED',
+    };
+  }
+  return {
+    label: 'PAID · TEST MODE',
+    headerClass: 'text-emerald-300',
+    pillClass: 'border-emerald-200 bg-emerald-50 text-emerald-900',
+    pngLabel: 'MERIDIAN VERIFIED E-TICKET  ·  PAID (TEST MODE)',
+  };
 }
 
-function downloadTicketPng(booking: ConfirmedBooking, qrGrid: boolean[][]) {
-  const w = 720;
-  const h = 440;
+function downloadTicketPng(booking: ConfirmedBooking, qrDataUrl: string | null) {
+  const w = 740;
+  const h = 460;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
+
+  const badge = getStatusBadgeInfo(booking);
 
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, w, h);
@@ -59,62 +84,88 @@ function downloadTicketPng(booking: ConfirmedBooking, qrGrid: boolean[][]) {
   ctx.fillRect(0, 0, w, 118);
 
   ctx.fillStyle = '#f59e0b';
-  ctx.font = '700 16px "JetBrains Mono", monospace';
-  ctx.fillText('MERIDIAN VERIFIED E-TICKET  ·  PAID', 38, 46);
+  ctx.font = '700 15px "JetBrains Mono", monospace';
+  ctx.fillText(badge.pngLabel, 38, 44);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = '700 30px Outfit, system-ui, sans-serif';
-  ctx.fillText(booking.eventTitle, 38, 90);
+  ctx.font = '700 28px Outfit, system-ui, sans-serif';
+  ctx.fillText(booking.eventTitle.slice(0, 38), 38, 88);
 
   ctx.fillStyle = '#475569';
-  ctx.font = '500 17px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(`${booking.venueName}  ·  ${booking.showtime}`, 38, 162);
+  ctx.font = '500 16px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.fillText(`${booking.venueName}  ·  ${booking.showtime}`, 38, 160);
+
+  if (booking.customerName) {
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '600 17px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText(`HOLDER: ${booking.customerName}`, 38, 198);
+  }
 
   ctx.fillStyle = '#0f172a';
   ctx.font = '700 20px "JetBrains Mono", monospace';
-  ctx.fillText(`SEATS: ${booking.seats.map((s) => s.id).join(', ')}`, 38, 224);
+  ctx.fillText(`SEATS: ${booking.seats.map((s) => s.id).join(', ')}`, 38, 240);
 
   ctx.fillStyle = '#e11d48';
-  ctx.font = '700 26px "JetBrains Mono", monospace';
-  ctx.fillText(`PAID: ${formatINR(booking.pricing.total)}`, 38, 274);
+  ctx.font = '700 24px "JetBrains Mono", monospace';
+  ctx.fillText(`AMOUNT: ${formatINR(booking.pricing.total)}`, 38, 286);
 
   if (booking.verifiedPhoneMasked) {
     ctx.fillStyle = '#059669';
     ctx.font = '600 15px "JetBrains Mono", monospace';
-    ctx.fillText(`VERIFIED MOBILE: ${booking.verifiedPhoneMasked}`, 38, 322);
+    ctx.fillText(`MOBILE: ${booking.verifiedPhoneMasked}`, 38, 330);
   }
 
   ctx.fillStyle = '#64748b';
-  ctx.font = '500 15px "JetBrains Mono", monospace';
+  ctx.font = '500 14px "JetBrains Mono", monospace';
   ctx.fillText(
-    `ID: ${booking.bookingId}${booking.passSignature ? `  ·  SIG: ${booking.passSignature}` : ''}`,
+    `BOOKING ID: ${booking.bookingId}  ·  STATUS: ${badge.label}`,
     38,
-    370
+    376
   );
+  if (booking.razorpayPaymentId) {
+    ctx.fillText(`RAZORPAY REF: ${booking.razorpayPaymentId}`, 38, 404);
+  }
 
-  const qrSize = 156;
-  const qx = w - qrSize - 42;
-  const qy = 178;
-  ctx.fillStyle = '#f8fafc';
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.lineWidth = 2;
-  ctx.fillRect(qx - 10, qy - 10, qrSize + 20, qrSize + 20);
-  ctx.strokeRect(qx - 10, qy - 10, qrSize + 20, qrSize + 20);
-  const cell = qrSize / qrGrid.length;
-  ctx.fillStyle = '#0f172a';
-  qrGrid.forEach((row, r) => {
-    row.forEach((on, c) => {
-      if (on) ctx.fillRect(qx + c * cell, qy + r * cell, Math.ceil(cell), Math.ceil(cell));
-    });
-  });
+  const finishDownload = () => {
+    const link = document.createElement('a');
+    link.download = `Meridian-Ticket-${booking.bookingId}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  };
 
-  const link = document.createElement('a');
-  link.download = `Meridian-Ticket-${booking.bookingId}.png`;
-  link.href = canvas.toDataURL('image/png');
-  link.click();
+  if (qrDataUrl) {
+    const img = new Image();
+    img.onload = () => {
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2;
+      ctx.fillRect(w - 210, 168, 174, 174);
+      ctx.strokeRect(w - 210, 168, 174, 174);
+      ctx.drawImage(img, w - 202, 176, 158, 158);
+      finishDownload();
+    };
+    img.onerror = finishDownload;
+    img.src = qrDataUrl;
+    return;
+  }
+
+  finishDownload();
 }
 
-export default function TicketPassModal({ booking, onClose }: TicketPassModalProps) {
+export default function TicketPassModal({
+  booking,
+  onClose,
+  onBookingUpdated,
+  onCancelBooking,
+}: TicketPassModalProps) {
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionFeedback, setActionFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+
   const eventImage = useMemo(() => {
     const found = EVENTS.find((e) => e.id === booking.eventId);
     if (found) return found.image;
@@ -124,18 +175,104 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
     if (booking.venueType === 'football') {
       return '/src/assets/images/football_stadium_night_1796533408139.webp';
     }
+    if (booking.venueType === 'basketball') {
+      return '/src/assets/images/basketball_arena_night_1796548121549.jpg';
+    }
     return '/src/assets/images/concert_arena_show_1796533408837.webp';
   }, [booking.eventId, booking.venueType]);
 
-  const qrGrid = useMemo(
-    () =>
-      buildQrGrid(
-        `${booking.bookingId}:${booking.passSignature ?? ''}:${booking.seats
-          .map((s) => s.id)
-          .join(',')}`
-      ),
-    [booking.bookingId, booking.passSignature, booking.seats]
-  );
+  // QR contains ONLY opaque verification path + token — ZERO customer PII
+  const qrPayload = useMemo(() => {
+    const code = booking.qrVerificationToken ?? booking.passSignature ?? 'DEMO';
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://meridian.tickets';
+    return `${origin}/api/bookings/verify/${booking.bookingId}?code=${encodeURIComponent(code)}`;
+  }, [booking.bookingId, booking.qrVerificationToken, booking.passSignature]);
+
+  useEffect(() => {
+    let active = true;
+    void QRCode.toDataURL(qrPayload, {
+      errorCorrectionLevel: 'M',
+      margin: 1,
+      width: 240,
+      color: { dark: '#0f172a', light: '#ffffff' },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [qrPayload]);
+
+  const badge = getStatusBadgeInfo(booking);
+  const status = booking.paymentStatus ?? (booking.isDemo ? 'demo' : 'paid_test');
+  const canCancel = Boolean(onCancelBooking) && status !== 'cancelled' && status !== 'redeemed';
+  const canRedeemOnServer =
+    Boolean(booking.qrVerificationToken) && status !== 'cancelled' && status !== 'redeemed';
+
+  const handleConfirmCancel = async () => {
+    if (!onCancelBooking || actionBusy) return;
+    setActionBusy(true);
+    setActionFeedback(null);
+    try {
+      const res = await onCancelBooking(booking);
+      if (!res.ok) {
+        setActionFeedback({ type: 'err', text: res.error || 'Could not cancel ticket.' });
+        return;
+      }
+      setConfirmCancel(false);
+      setActionFeedback({
+        type: 'ok',
+        text: 'Ticket cancelled and your seats have been released back to the venue.',
+      });
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleGateCheckIn = async () => {
+    if (!booking.qrVerificationToken || actionBusy) return;
+    setActionBusy(true);
+    setActionFeedback(null);
+    try {
+      const res = await safeFetchJson<{
+        ok?: boolean;
+        redeemed?: boolean;
+        redeemedAt?: string;
+        error?: string;
+      }>(`/api/bookings/redeem/${encodeURIComponent(booking.bookingId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: booking.qrVerificationToken }),
+      });
+
+      if (!res.ok || !res.data?.ok) {
+        setActionFeedback({
+          type: 'err',
+          text: res.error || res.data?.error || 'Ticket check-in rejected.',
+        });
+        return;
+      }
+
+      onBookingUpdated?.({
+        ...booking,
+        paymentStatus: 'redeemed',
+        redeemedAt: res.data.redeemedAt ?? new Date().toISOString(),
+      });
+      setActionFeedback({
+        type: 'ok',
+        text: 'Entry QR verified & redeemed! Duplicate gate scans are now blocked.',
+      });
+    } finally {
+      setActionBusy(false);
+    }
+  };
 
   return (
     <div
@@ -144,20 +281,17 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
       aria-modal="true"
       aria-labelledby="ticket-pass-title"
     >
-      <div className="w-full max-w-md overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-2xl">
+      <div className="flex max-h-[94vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-2xl">
         {/* Obsidian Ticket Header */}
         <div className="flex items-center justify-between bg-[#0e1526] px-6 py-4 text-white">
-          <div className="flex items-center gap-2.5">
-            <CheckCircle2 className="h-5 w-5 text-emerald-400" aria-hidden="true" />
-            <div>
-              <h3
-                id="ticket-pass-title"
-                className="font-display text-base font-bold text-white"
-              >
-                Payment Done · E-Ticket Ready
+          <div className="flex items-center gap-2.5 min-w-0">
+            <CheckCircle2 className={`h-5 w-5 shrink-0 ${badge.headerClass}`} aria-hidden="true" />
+            <div className="min-w-0">
+              <h3 id="ticket-pass-title" className="font-display text-base font-bold text-white">
+                Meridian Digital E-Ticket
               </h3>
-              <p className="font-mono text-xs text-emerald-300">
-                {booking.bookingId} · PAID
+              <p className={`font-mono text-xs truncate ${badge.headerClass}`}>
+                {booking.bookingId} · {badge.label}
               </p>
             </div>
           </div>
@@ -172,8 +306,8 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
           </button>
         </div>
 
-        {/* Ticket Body */}
-        <div className="px-6 py-5">
+        {/* Scrollable Ticket Body */}
+        <div className="light-scroll min-h-0 flex-1 overflow-y-auto px-6 py-5">
           <div className="flex items-center gap-3.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
             <img
               src={eventImage}
@@ -184,32 +318,53 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-rose-600">
                 <Ticket className="h-3 w-3" aria-hidden="true" />
-                <span>Verified Entry Pass</span>
+                <span>Meridian Entry Pass</span>
               </div>
               <p className="mt-0.5 font-display text-base font-bold text-slate-950 truncate">
                 {booking.eventTitle}
               </p>
               <p className="mt-0.5 text-xs text-slate-600 truncate">
                 {booking.venueName}
-                {booking.venueAreaTag ? ` · ${booking.venueAreaTag}` : ''} ·{' '}
-                {booking.showtime}
+                {booking.venueAreaTag ? ` · ${booking.venueAreaTag}` : ''} · {booking.showtime}
               </p>
             </div>
           </div>
 
-          {booking.verifiedPhoneMasked && (
-            <div className="mt-3 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
-              <span className="inline-flex items-center gap-1.5 font-semibold">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                {booking.verifiedPhoneMasked === 'Instant Pass'
-                  ? 'Verified Instant E-Ticket'
-                  : `Pass Holder: ${booking.verifiedPhoneMasked}`}
+          {/* Holder + Payment Status */}
+          <div className={`mt-3 rounded-xl border px-3.5 py-2.5 text-xs ${badge.pillClass}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-bold">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span data-testid="ticket-payment-status">{badge.label}</span>
               </span>
               {booking.passSignature && (
-                <span className="font-mono text-[11px] text-emerald-700">
-                  SIG {booking.passSignature}
-                </span>
+                <span className="font-mono text-[11px]">REF {booking.passSignature}</span>
               )}
+            </div>
+            {(booking.customerName || booking.verifiedPhoneMasked) && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] font-medium">
+                {booking.customerName && (
+                  <span className="inline-flex items-center gap-1">
+                    <User className="h-3 w-3" aria-hidden="true" />
+                    {booking.customerName}
+                  </span>
+                )}
+                {booking.verifiedPhoneMasked && <span>{booking.verifiedPhoneMasked}</span>}
+              </div>
+            )}
+          </div>
+
+          {actionFeedback && (
+            <div
+              role="status"
+              data-testid="ticket-action-feedback"
+              className={`mt-3 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+                actionFeedback.type === 'ok'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  : 'border-rose-200 bg-rose-50 text-rose-800'
+              }`}
+            >
+              {actionFeedback.text}
             </div>
           )}
 
@@ -225,7 +380,7 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
             />
           </div>
 
-          {/* Seats + QR Pass */}
+          {/* Seats + Genuine Scannable QR Code */}
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0 flex-1 space-y-3">
               <div>
@@ -248,13 +403,13 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Booking Fee</span>
+                  <span>Fee &amp; Tax</span>
                   <span className="font-mono text-slate-900 tabular-nums">
                     {formatINR(booking.pricing.bookingFee)}
                   </span>
                 </div>
                 <div className="flex justify-between pt-1 text-sm font-bold text-slate-950">
-                  <span>Total Paid</span>
+                  <span>Total</span>
                   <span className="font-mono text-emerald-700 tabular-nums">
                     {formatINR(booking.pricing.total)}
                   </span>
@@ -262,38 +417,89 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
               </div>
             </div>
 
-            {/* Crisp Deterministic Entry QR Code */}
-            <div className="shrink-0 rounded-xl border border-slate-200 bg-white p-2.5 shadow-xs">
-              <svg
-                width="96"
-                height="96"
-                viewBox={`0 0 ${qrGrid.length} ${qrGrid.length}`}
-                aria-label={`Entry QR code for ${booking.bookingId}`}
-              >
-                {qrGrid.map((row, r) =>
-                  row.map((on, c) =>
-                    on ? (
-                      <rect
-                        key={`${r}-${c}`}
-                        x={c}
-                        y={r}
-                        width={1}
-                        height={1}
-                        fill="#0f172a"
-                      />
-                    ) : null
-                  )
-                )}
-              </svg>
+            <div className="shrink-0 rounded-xl border border-slate-200 bg-white p-2 shadow-xs">
+              {qrDataUrl ? (
+                <img
+                  src={qrDataUrl}
+                  alt={`Scannable QR verification code for ${booking.bookingId}`}
+                  data-testid="ticket-qr-image"
+                  className="h-24 w-24 object-contain"
+                />
+              ) : (
+                <div className="flex h-24 w-24 items-center justify-center bg-slate-100 text-[10px] text-slate-500">
+                  QR...
+                </div>
+              )}
             </div>
           </div>
+
+          <p className="mt-3 text-[11px] text-slate-500">
+            QR encodes only opaque ticket ID &amp; verification signature (no customer phone or email).
+          </p>
+
+          {/* Gate Scan Verification & Cancellation Controls */}
+          {(canRedeemOnServer || canCancel) && (
+            <div className="mt-4 space-y-2 border-t border-slate-200 pt-3">
+              {canRedeemOnServer && (
+                <button
+                  type="button"
+                  data-testid="redeem-ticket-btn"
+                  disabled={actionBusy}
+                  onClick={handleGateCheckIn}
+                  className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-900 hover:bg-sky-100 cursor-pointer"
+                >
+                  <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Simulate Gate QR Check-In (Single-Use Redeem)</span>
+                </button>
+              )}
+
+              {canCancel && !confirmCancel && (
+                <button
+                  type="button"
+                  data-testid="cancel-ticket-prompt-btn"
+                  disabled={actionBusy}
+                  onClick={() => setConfirmCancel(true)}
+                  className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 cursor-pointer"
+                >
+                  <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Cancel Ticket &amp; Release Seats</span>
+                </button>
+              )}
+
+              {canCancel && confirmCancel && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+                  <p className="font-semibold">
+                    Confirm cancelling {booking.bookingId}? Reserved seats will become available to other guests immediately.
+                  </p>
+                  <div className="mt-2.5 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCancel(false)}
+                      className="flex-1 rounded-lg border border-slate-300 bg-white py-1.5 font-semibold text-slate-700 cursor-pointer"
+                    >
+                      Keep Ticket
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="confirm-cancel-ticket-btn"
+                      disabled={actionBusy}
+                      onClick={handleConfirmCancel}
+                      className="flex-1 rounded-lg bg-rose-600 py-1.5 font-bold text-white hover:bg-rose-500 cursor-pointer"
+                    >
+                      {actionBusy ? 'Cancelling...' : 'Yes, Cancel'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Footer Actions */}
         <div className="flex gap-2.5 border-t border-slate-200 bg-slate-50 px-6 py-4">
           <button
             type="button"
-            onClick={() => downloadTicketPng(booking, qrGrid)}
+            onClick={() => downloadTicketPng(booking, qrDataUrl)}
             className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white py-2.5 text-sm font-semibold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
           >
             <Download className="h-4 w-4" aria-hidden="true" />

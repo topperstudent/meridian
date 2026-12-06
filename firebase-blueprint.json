@@ -1,0 +1,393 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Organizer or customer profile linked to Firebase Auth UID without exposing PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "organizationName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "role": {
+          "type": "string",
+          "enum": ["partner", "admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "organizationName", "role", "createdAt", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Explicit RBAC record granting platform admin moderation privileges.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
+    },
+    "Listing": {
+      "title": "Listing",
+      "description": "Partner-published or admin-moderated venue/event listing in the 3D catalog.",
+      "type": "object",
+      "properties": {
+        "listingId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["new_event", "add_venue"]
+        },
+        "existingEventId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Movies", "Football", "Basketball", "Shows"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "venueId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "venueName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "areaId": {
+          "type": "string",
+          "enum": [
+            "mumbai-bandra",
+            "mumbai-andheri",
+            "bengaluru-indiranagar",
+            "delhi-saket"
+          ]
+        },
+        "areaTag": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "distanceKm": {
+          "type": "number"
+        },
+        "hallOrGround": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "features": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "vibe": {
+          "type": "string",
+          "enum": ["crimson", "cobalt", "emerald"]
+        },
+        "showtimes": {
+          "type": "array"
+        },
+        "seatCount": {
+          "type": "number"
+        },
+        "priceFront": {
+          "type": "number"
+        },
+        "priceMid": {
+          "type": "number"
+        },
+        "priceVip": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["live", "paused"]
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "listingId",
+        "mode",
+        "category",
+        "title",
+        "subtitle",
+        "venueId",
+        "venueName",
+        "areaId",
+        "areaTag",
+        "distanceKm",
+        "hallOrGround",
+        "features",
+        "vibe",
+        "showtimes",
+        "priceFront",
+        "priceMid",
+        "priceVip",
+        "status",
+        "ownerId",
+        "ownerName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Confirmed e-ticket booking owned by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "bookingId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 16,
+          "pattern": "^MRD-[A-Z2-9]{6}$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "eventId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "eventTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "venueId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "venueName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "venueAreaTag": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "venueType": {
+          "type": "string",
+          "enum": ["cinema", "football", "basketball", "show"]
+        },
+        "showtime": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "seatIds": {
+          "type": "array"
+        },
+        "subtotal": {
+          "type": "number"
+        },
+        "bookingFee": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["upi", "card", "netbanking"]
+        },
+        "passLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "passSignature": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["paid_test", "demo", "cancelled", "redeemed"]
+        },
+        "razorpayOrderId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "razorpayPaymentId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "qrVerificationToken": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "cancelledAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "redeemedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "bookingId",
+        "userId",
+        "eventId",
+        "eventTitle",
+        "venueId",
+        "venueName",
+        "venueAreaTag",
+        "venueType",
+        "showtime",
+        "seatIds",
+        "subtotal",
+        "bookingFee",
+        "total",
+        "paymentMethod",
+        "passLabel",
+        "passSignature",
+        "createdAt"
+      ]
+    },
+    "SlotSeat": {
+      "title": "SlotSeat",
+      "description": "Atomic seat reservation lock tied to a confirmed Booking document.",
+      "type": "object",
+      "properties": {
+        "slotSeatId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "slotKey": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "seatId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 20
+        },
+        "bookingId": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 16,
+          "pattern": "^MRD-[A-Z2-9]{6}$"
+        },
+        "bookedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["slotSeatId", "slotKey", "seatId", "bookingId", "bookedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Organizer and user profiles keyed by Firebase Auth UID."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Explicit RBAC documents for platform admins."
+    },
+    "/listings/{listingId}": {
+      "schema": { "$ref": "#/entities/Listing" },
+      "description": "Live and paused partner venue listings displayed in the catalog and Partner Studio."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Confirmed user ticket passes, isolated to owner and platform admin."
+    },
+    "/slotSeats/{slotSeatId}": {
+      "schema": { "$ref": "#/entities/SlotSeat" },
+      "description": "Atomic per-seat locks preventing double booking for a showtime slot."
+    }
+  }
+}

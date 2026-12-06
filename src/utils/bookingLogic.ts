@@ -36,6 +36,8 @@ export interface PricingResult {
   total: number;
 }
 
+export type BookingPaymentStatus = 'paid_test' | 'demo' | 'cancelled' | 'redeemed';
+
 export interface ConfirmedBooking {
   bookingId: string;
   eventId: string;
@@ -47,10 +49,130 @@ export interface ConfirmedBooking {
   showtime: string;
   seats: SeatData[];
   pricing: PricingResult;
+  customerName?: string;
+  customerEmail?: string;
   verifiedPhoneMasked?: string;
   passSignature?: string;
-  paymentMethod?: 'upi' | 'card' | 'netbanking';
+  qrVerificationToken?: string;
+  paymentMethod?: 'upi' | 'card' | 'netbanking' | 'razorpay';
+  paymentStatus?: BookingPaymentStatus;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  isDemo?: boolean;
+  cancelledAt?: string;
+  redeemedAt?: string;
   createdAt: string;
+}
+
+export interface CustomerDetailsInput {
+  fullName: string;
+  mobile: string;
+  email: string;
+}
+
+export interface CustomerValidationErrors {
+  fullName?: string;
+  mobile?: string;
+  email?: string;
+}
+
+export function validateCustomerName(raw: unknown): {
+  valid: boolean;
+  value: string;
+  error?: string;
+} {
+  if (typeof raw !== 'string') {
+    return { valid: false, value: '', error: 'Full name is required.' };
+  }
+  const clean = raw.replace(/\s+/g, ' ').trim();
+  if (clean.length < 2) {
+    return { valid: false, value: clean, error: 'Enter your full name (at least 2 characters).' };
+  }
+  if (clean.length > 80) {
+    return { valid: false, value: clean, error: 'Full name must be 80 characters or fewer.' };
+  }
+  if (!/^[\p{L}\p{M} .'-]+$/u.test(clean)) {
+    return { valid: false, value: clean, error: 'Full name contains invalid characters.' };
+  }
+  return { valid: true, value: clean };
+}
+
+export function validateIndianMobile(raw: unknown): {
+  valid: boolean;
+  e164: string;
+  masked: string;
+  error?: string;
+} {
+  if (typeof raw !== 'string') {
+    return { valid: false, e164: '', masked: '', error: 'Mobile number is required.' };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { valid: false, e164: '', masked: '', error: 'Indian mobile number is required.' };
+  }
+  const compact = trimmed.replace(/[\s()-]/g, '');
+  let tenDigits = '';
+  if (/^[6-9]\d{9}$/.test(compact)) {
+    tenDigits = compact;
+  } else if (/^\+91[6-9]\d{9}$/.test(compact)) {
+    tenDigits = compact.slice(3);
+  } else if (/^91[6-9]\d{9}$/.test(compact)) {
+    tenDigits = compact.slice(2);
+  } else if (/^0[6-9]\d{9}$/.test(compact)) {
+    tenDigits = compact.slice(1);
+  } else {
+    return {
+      valid: false,
+      e164: '',
+      masked: '',
+      error: 'Enter a valid 10-digit Indian mobile number starting with 6–9 (e.g. 9876543210).',
+    };
+  }
+  const e164 = `+91${tenDigits}`;
+  const masked = `+91 •••••${tenDigits.slice(-4)}`;
+  return { valid: true, e164, masked };
+}
+
+export function validateCustomerEmail(raw: unknown): {
+  valid: boolean;
+  value: string;
+  error?: string;
+} {
+  if (typeof raw !== 'string') {
+    return { valid: false, value: '', error: 'Email address is required.' };
+  }
+  const clean = raw.trim().toLowerCase();
+  if (!clean) {
+    return { valid: false, value: '', error: 'Email address is required for ticket delivery.' };
+  }
+  if (clean.length > 120 || !/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(clean)) {
+    return { valid: false, value: clean, error: 'Enter a valid email address (e.g. name@domain.com).' };
+  }
+  return { valid: true, value: clean };
+}
+
+export function validateCustomerDetails(input: CustomerDetailsInput): {
+  valid: boolean;
+  errors: CustomerValidationErrors;
+  normalized: { fullName: string; mobileE164: string; maskedMobile: string; email: string };
+} {
+  const nameCheck = validateCustomerName(input.fullName);
+  const mobileCheck = validateIndianMobile(input.mobile);
+  const emailCheck = validateCustomerEmail(input.email);
+  const errors: CustomerValidationErrors = {};
+  if (!nameCheck.valid) errors.fullName = nameCheck.error;
+  if (!mobileCheck.valid) errors.mobile = mobileCheck.error;
+  if (!emailCheck.valid) errors.email = emailCheck.error;
+  return {
+    valid: nameCheck.valid && mobileCheck.valid && emailCheck.valid,
+    errors,
+    normalized: {
+      fullName: nameCheck.value,
+      mobileE164: mobileCheck.e164,
+      maskedMobile: mobileCheck.masked,
+      email: emailCheck.value,
+    },
+  };
 }
 
 export interface NearbyVenueItem extends VenueLocationOption {
@@ -196,6 +318,13 @@ export function getVenueTiers(
       { key: 'upper', label: 'Upper Stand', shortLabel: 'Upper', price: customPrices?.front ?? 750 },
     ];
   }
+  if (venueType === 'basketball') {
+    return [
+      { key: 'vip', label: 'Courtside VIP', shortLabel: 'Courtside', price: customPrices?.vip ?? 3600 },
+      { key: 'lower', label: 'Lower Bowl', shortLabel: 'Lower', price: customPrices?.mid ?? 1600 },
+      { key: 'upper', label: 'Upper Deck', shortLabel: 'Upper', price: customPrices?.front ?? 800 },
+    ];
+  }
   return [
     { key: 'vip', label: 'VIP Floor', shortLabel: 'VIP', price: customPrices?.vip ?? 2500 },
     { key: 'lower', label: 'Lower Bowl', shortLabel: 'Lower', price: customPrices?.mid ?? 1200 },
@@ -225,6 +354,14 @@ export function getVenueCameraLabels(venueType: VenueType): {
       focusTarget: [0, 0.4, 0],
     };
   }
+  if (venueType === 'basketball') {
+    return {
+      overview: 'Court Overview',
+      front: 'Courtside View',
+      sightline: 'View from Selected Seat',
+      focusTarget: [0, 1.4, 0],
+    };
+  }
   return {
     overview: 'Full Arena View',
     front: 'Stage Front',
@@ -245,19 +382,45 @@ function createCinemaRow(
   return { label, z, y, section, tierKey, price, wings };
 }
 
+function selectTargetSeatCount(seats: SeatData[], targetCount?: number): SeatData[] {
+  if (typeof targetCount !== 'number' || !Number.isFinite(targetCount) || targetCount <= 0) {
+    return seats;
+  }
+  const desired = Math.max(40, Math.min(400, Math.round(targetCount)));
+  if (desired >= seats.length) {
+    return seats;
+  }
+  const picked: SeatData[] = [];
+  for (let k = 0; k < desired; k++) {
+    const idx = Math.min(seats.length - 1, Math.floor(((k + 0.5) * seats.length) / desired));
+    picked.push(seats[idx]);
+  }
+  return picked;
+}
+
 function generateCinemaSeats(
   seedKey: string,
   bookedIds: ReadonlySet<string>,
-  customPrices?: TierPrices
+  customPrices?: TierPrices,
+  targetCount?: number
 ): SeatData[] {
   const screenFocus: [number, number, number] = [0, 4.7, -14.8];
   const stdP = customPrices?.front ?? 350;
   const clubP = customPrices?.mid ?? 550;
   const recP = customPrices?.vip ?? 950;
+  const mult =
+    typeof targetCount === 'number' && targetCount > 158
+      ? Math.min(2.6, targetCount / 158)
+      : 1;
 
-  const frontWings: Array<[number, number, number]> = [[-8.4, -5.8, 4], [-3.6, 3.6, 6], [5.8, 8.4, 4]];
-  const clubWings: Array<[number, number, number]> = [[-9.2, -6.0, 4], [-4.5, 4.5, 8], [6.0, 9.2, 4]];
-  const recWings: Array<[number, number, number]> = [[-9.2, -6.2, 3], [-4.2, 4.2, 6], [6.2, 9.2, 3]];
+  const scaleWings = (wings: Array<[number, number, number]>): Array<[number, number, number]> =>
+    mult === 1
+      ? wings
+      : wings.map(([a, b, c]) => [a, b, Math.max(2, Math.ceil(c * mult))] as [number, number, number]);
+
+  const frontWings = scaleWings([[-8.4, -5.8, 4], [-3.6, 3.6, 6], [5.8, 8.4, 4]]);
+  const clubWings = scaleWings([[-9.2, -6.0, 4], [-4.5, 4.5, 8], [6.0, 9.2, 4]]);
+  const recWings = scaleWings([[-9.2, -6.2, 3], [-4.2, 4.2, 6], [6.2, 9.2, 3]]);
 
   const rows = [
     createCinemaRow('A', -6.5, 0.35, 'Front Standard', 'standard', stdP, frontWings),
@@ -299,26 +462,37 @@ function generateCinemaSeats(
     }
   }
 
-  return applyDeterministicBookings(seats, seedKey, bookedIds, 0.2);
+  return applyDeterministicBookings(
+    selectTargetSeatCount(seats, targetCount),
+    seedKey,
+    bookedIds,
+    0.2
+  );
 }
 
 function generateFootballSeats(
   seedKey: string,
   bookedIds: ReadonlySet<string>,
-  customPrices?: TierPrices
+  customPrices?: TierPrices,
+  targetCount?: number
 ): SeatData[] {
   const pitchFocus: [number, number, number] = [0, 1.8, 0];
   const vipP = customPrices?.vip ?? 3200;
   const lowerP = customPrices?.mid ?? 1500;
   const upperP = customPrices?.front ?? 750;
+  const mult =
+    typeof targetCount === 'number' && targetCount > 232
+      ? Math.min(2.0, targetCount / 232)
+      : 1;
+  const scaleWing = (cnt: number) => (mult === 1 ? cnt : Math.ceil(cnt * mult));
   const seats: SeatData[] = [];
 
   const touchRows = [
-    { label: 'A', distZ: 14.5, y: 0.75, section: 'Pitchside VIP', tierKey: 'vip', price: vipP, wingCount: 6 },
-    { label: 'B', distZ: 17.0, y: 1.9, section: 'Lower Touchline', tierKey: 'lower', price: lowerP, wingCount: 7 },
-    { label: 'C', distZ: 19.2, y: 2.95, section: 'Lower Touchline', tierKey: 'lower', price: lowerP, wingCount: 7 },
-    { label: 'D', distZ: 22.8, y: 5.2, section: 'Upper Stand', tierKey: 'upper', price: upperP, wingCount: 8 },
-    { label: 'E', distZ: 25.2, y: 6.45, section: 'Upper Stand', tierKey: 'upper', price: upperP, wingCount: 8 },
+    { label: 'A', distZ: 14.5, y: 0.75, section: 'Pitchside VIP', tierKey: 'vip', price: vipP, wingCount: scaleWing(6) },
+    { label: 'B', distZ: 17.0, y: 1.9, section: 'Lower Touchline', tierKey: 'lower', price: lowerP, wingCount: scaleWing(7) },
+    { label: 'C', distZ: 19.2, y: 2.95, section: 'Lower Touchline', tierKey: 'lower', price: lowerP, wingCount: scaleWing(7) },
+    { label: 'D', distZ: 22.8, y: 5.2, section: 'Upper Stand', tierKey: 'upper', price: upperP, wingCount: scaleWing(8) },
+    { label: 'E', distZ: 25.2, y: 6.45, section: 'Upper Stand', tierKey: 'upper', price: upperP, wingCount: scaleWing(8) },
   ];
 
   for (const side of [{ prefix: 'NTH', signZ: -1 }, { prefix: 'STH', signZ: 1 }]) {
@@ -326,7 +500,7 @@ function generateFootballSeats(
       let col = 1;
       for (const [minX, maxX] of [[-14.2, -1.6], [1.6, 14.2]]) {
         for (let i = 0; i < r.wingCount; i++) {
-          const x = minX + (maxX - minX) * (i / (r.wingCount - 1));
+          const x = minX + (maxX - minX) * (i / Math.max(1, r.wingCount - 1));
           seats.push({
             id: `${side.prefix}-${r.label}${col++}`,
             section: r.section,
@@ -346,10 +520,10 @@ function generateFootballSeats(
   }
 
   const goalRows = [
-    { label: 'B', distX: 21.6, y: 1.9, section: 'Lower Touchline', tierKey: 'lower', price: lowerP, wingCount: 5 },
-    { label: 'C', distX: 23.8, y: 2.95, section: 'Lower Touchline', tierKey: 'lower', price: lowerP, wingCount: 5 },
-    { label: 'D', distX: 27.4, y: 5.2, section: 'Upper Stand', tierKey: 'upper', price: upperP, wingCount: 6 },
-    { label: 'E', distX: 29.8, y: 6.45, section: 'Upper Stand', tierKey: 'upper', price: upperP, wingCount: 6 },
+    { label: 'B', distX: 21.6, y: 1.9, section: 'Lower Touchline', tierKey: 'lower', price: lowerP, wingCount: scaleWing(5) },
+    { label: 'C', distX: 23.8, y: 2.95, section: 'Lower Touchline', tierKey: 'lower', price: lowerP, wingCount: scaleWing(5) },
+    { label: 'D', distX: 27.4, y: 5.2, section: 'Upper Stand', tierKey: 'upper', price: upperP, wingCount: scaleWing(6) },
+    { label: 'E', distX: 29.8, y: 6.45, section: 'Upper Stand', tierKey: 'upper', price: upperP, wingCount: scaleWing(6) },
   ];
 
   for (const side of [{ prefix: 'WST', signX: -1 }, { prefix: 'EST', signX: 1 }]) {
@@ -357,7 +531,7 @@ function generateFootballSeats(
       let col = 1;
       for (const [minZ, maxZ] of [[-10.2, -1.5], [1.5, 10.2]]) {
         for (let i = 0; i < r.wingCount; i++) {
-          const z = minZ + (maxZ - minZ) * (i / (r.wingCount - 1));
+          const z = minZ + (maxZ - minZ) * (i / Math.max(1, r.wingCount - 1));
           seats.push({
             id: `${side.prefix}-${r.label}${col++}`,
             section: r.section,
@@ -376,16 +550,115 @@ function generateFootballSeats(
     }
   }
 
-  return applyDeterministicBookings(seats, seedKey, bookedIds, 0.2);
+  return applyDeterministicBookings(
+    selectTargetSeatCount(seats, targetCount),
+    seedKey,
+    bookedIds,
+    0.2
+  );
+}
+
+function generateBasketballSeats(
+  seedKey: string,
+  bookedIds: ReadonlySet<string>,
+  customPrices?: TierPrices,
+  targetCount?: number
+): SeatData[] {
+  const courtFocus: [number, number, number] = [0, 1.5, 0];
+  const vipP = customPrices?.vip ?? 3600;
+  const lowerP = customPrices?.mid ?? 1600;
+  const upperP = customPrices?.front ?? 800;
+  const mult =
+    typeof targetCount === 'number' && targetCount > 192
+      ? Math.min(2.2, targetCount / 192)
+      : 1;
+  const scaleWing = (cnt: number) => (mult === 1 ? cnt : Math.ceil(cnt * mult));
+  const seats: SeatData[] = [];
+
+  const sideRows = [
+    { label: 'A', distZ: 10.4, y: 0.45, section: 'Courtside VIP', tierKey: 'vip', price: vipP, wingCount: scaleWing(6) },
+    { label: 'B', distZ: 12.6, y: 1.5, section: 'Lower Bowl', tierKey: 'lower', price: lowerP, wingCount: scaleWing(6) },
+    { label: 'C', distZ: 14.7, y: 2.55, section: 'Lower Bowl', tierKey: 'lower', price: lowerP, wingCount: scaleWing(7) },
+    { label: 'D', distZ: 17.8, y: 4.5, section: 'Upper Deck', tierKey: 'upper', price: upperP, wingCount: scaleWing(7) },
+    { label: 'E', distZ: 20.0, y: 5.7, section: 'Upper Deck', tierKey: 'upper', price: upperP, wingCount: scaleWing(8) },
+  ];
+
+  for (const side of [{ prefix: 'NTH', signZ: -1 }, { prefix: 'STH', signZ: 1 }]) {
+    for (const r of sideRows) {
+      let col = 1;
+      for (const [minX, maxX] of [[-12.6, -1.2], [1.2, 12.6]]) {
+        for (let i = 0; i < r.wingCount; i++) {
+          const x = minX + (maxX - minX) * (i / Math.max(1, r.wingCount - 1));
+          seats.push({
+            id: `${side.prefix}-${r.label}${col++}`,
+            section: r.section,
+            tierKey: r.tierKey,
+            row: r.label,
+            price: r.price,
+            status: 'available',
+            x,
+            y: r.y,
+            z: side.signZ * r.distZ,
+            baseY: r.y,
+            lookAt: courtFocus,
+          });
+        }
+      }
+    }
+  }
+
+  const baseRows = [
+    { label: 'A', distX: 16.0, y: 0.45, section: 'Courtside VIP', tierKey: 'vip', price: vipP, wingCount: scaleWing(3) },
+    { label: 'B', distX: 18.2, y: 1.5, section: 'Lower Bowl', tierKey: 'lower', price: lowerP, wingCount: scaleWing(4) },
+    { label: 'C', distX: 20.3, y: 2.55, section: 'Lower Bowl', tierKey: 'lower', price: lowerP, wingCount: scaleWing(4) },
+    { label: 'D', distX: 23.4, y: 4.5, section: 'Upper Deck', tierKey: 'upper', price: upperP, wingCount: scaleWing(5) },
+  ];
+
+  for (const side of [{ prefix: 'WST', signX: -1 }, { prefix: 'EST', signX: 1 }]) {
+    for (const r of baseRows) {
+      let col = 1;
+      for (const [minZ, maxZ] of [[-7.6, -1.2], [1.2, 7.6]]) {
+        for (let i = 0; i < r.wingCount; i++) {
+          const z = minZ + (maxZ - minZ) * (i / Math.max(1, r.wingCount - 1));
+          seats.push({
+            id: `${side.prefix}-${r.label}${col++}`,
+            section: r.section,
+            tierKey: r.tierKey,
+            row: r.label,
+            price: r.price,
+            status: 'available',
+            x: side.signX * r.distX,
+            y: r.y,
+            z,
+            baseY: r.y,
+            lookAt: courtFocus,
+          });
+        }
+      }
+    }
+  }
+
+  return applyDeterministicBookings(
+    selectTargetSeatCount(seats, targetCount),
+    seedKey,
+    bookedIds,
+    0.2
+  );
 }
 
 function generateShowSeats(
   seedKey: string,
   bookedIds: ReadonlySet<string>,
-  customPrices?: TierPrices
+  customPrices?: TierPrices,
+  targetCount?: number
 ): SeatData[] {
   const ARC_CENTER_Z = -9.5;
   const stageFocus: [number, number, number] = [0, 2.8, -13.5];
+  const mult =
+    typeof targetCount === 'number' && targetCount > 258
+      ? Math.min(1.7, targetCount / 258)
+      : 1;
+  const sw = (c: number) => (mult === 1 ? c : Math.ceil(c * mult));
 
   const arenaTiers = [
     {
@@ -399,9 +672,9 @@ function generateShowSeats(
         { label: 'C', radius: 13.4, y: 0.96 },
       ],
       wings: [
-        { startDeg: -66, endDeg: -26, count: 5 },
-        { startDeg: -20, endDeg: 20, count: 8 },
-        { startDeg: 26, endDeg: 66, count: 5 },
+        { startDeg: -66, endDeg: -26, count: sw(5) },
+        { startDeg: -20, endDeg: 20, count: sw(8) },
+        { startDeg: 26, endDeg: 66, count: sw(5) },
       ],
     },
     {
@@ -416,9 +689,9 @@ function generateShowSeats(
         { label: 'D', radius: 23.7, y: 5.2 },
       ],
       wings: [
-        { startDeg: -66, endDeg: -26, count: 7 },
-        { startDeg: -20, endDeg: 20, count: 10 },
-        { startDeg: 26, endDeg: 66, count: 7 },
+        { startDeg: -66, endDeg: -26, count: sw(7) },
+        { startDeg: -20, endDeg: 20, count: sw(10) },
+        { startDeg: 26, endDeg: 66, count: sw(7) },
       ],
     },
     {
@@ -433,9 +706,9 @@ function generateShowSeats(
         { label: 'D', radius: 35.1, y: 11.8 },
       ],
       wings: [
-        { startDeg: -66, endDeg: -26, count: 8 },
-        { startDeg: -20, endDeg: 20, count: 11 },
-        { startDeg: 26, endDeg: 66, count: 8 },
+        { startDeg: -66, endDeg: -26, count: sw(8) },
+        { startDeg: -20, endDeg: 20, count: sw(11) },
+        { startDeg: 26, endDeg: 66, count: sw(8) },
       ],
     },
   ];
@@ -467,20 +740,29 @@ function generateShowSeats(
     }
   }
 
-  return applyDeterministicBookings(seats, seedKey, bookedIds, 0.2);
+  return applyDeterministicBookings(
+    selectTargetSeatCount(seats, targetCount),
+    seedKey,
+    bookedIds,
+    0.2
+  );
 }
 
 export function generateVenueSeats(
   venueType: VenueType,
   seedKey: string,
   bookedIds: ReadonlySet<string> = new Set(),
-  customPrices?: TierPrices
+  customPrices?: TierPrices,
+  seatCount?: number
 ): SeatData[] {
   if (venueType === 'cinema') {
-    return generateCinemaSeats(seedKey, bookedIds, customPrices);
+    return generateCinemaSeats(seedKey, bookedIds, customPrices, seatCount);
   }
   if (venueType === 'football') {
-    return generateFootballSeats(seedKey, bookedIds, customPrices);
+    return generateFootballSeats(seedKey, bookedIds, customPrices, seatCount);
   }
-  return generateShowSeats(seedKey, bookedIds, customPrices);
+  if (venueType === 'basketball') {
+    return generateBasketballSeats(seedKey, bookedIds, customPrices, seatCount);
+  }
+  return generateShowSeats(seedKey, bookedIds, customPrices, seatCount);
 }

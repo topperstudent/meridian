@@ -10,6 +10,10 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { EventItem, VenueLocationOption } from '../data/events';
+import {
+  fetchSlotBookedSeatsFromFirestore,
+  subscribeSlotBookedSeatsFromFirestore,
+} from '../services/firestoreService';
 import VenueViewport, { type CameraCommand } from '../three/VenueViewport';
 import {
   calculatePricing,
@@ -32,9 +36,12 @@ interface VenueBookingViewProps {
   venueChoice: VenueLocationOption;
   showtime: string;
   bookedSeatIds: string[];
+  customerRawPhone?: string;
   onChangeShowtime: (showtime: string) => void;
   onBack: () => void;
   onBookingConfirmed: (booking: ConfirmedBooking) => void;
+  onBookingUpdated: (booking: ConfirmedBooking) => void;
+  onCancelBooking: (booking: ConfirmedBooking) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export default function VenueBookingView({
@@ -42,12 +49,16 @@ export default function VenueBookingView({
   venueChoice,
   showtime,
   bookedSeatIds,
+  customerRawPhone = '',
   onChangeShowtime,
   onBack,
   onBookingConfirmed,
+  onBookingUpdated,
+  onCancelBooking,
 }: VenueBookingViewProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [serverBookedIds, setServerBookedIds] = useState<string[]>([]);
+  const [cloudBookedIds, setCloudBookedIds] = useState<string[]>([]);
   const [activePreset, setActivePreset] = useState<'overview' | 'front' | 'seat' | null>(
     'overview'
   );
@@ -60,11 +71,30 @@ export default function VenueBookingView({
 
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [issuedTicket, setIssuedTicket] = useState<ConfirmedBooking | null>(null);
+  const [seatNotice, setSeatNotice] = useState<string | null>(null);
 
   const slotKey = `${event.id}::${venueChoice.id}::${showtime}`;
 
+  const refreshServerBookedSeats = () => {
+    fetch(
+      `/api/slots/${encodeURIComponent(event.id)}/${encodeURIComponent(
+        venueChoice.id
+      )}/booked?showtime=${encodeURIComponent(showtime)}`
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.ok && Array.isArray(data.seatIds)) {
+          setServerBookedIds(data.seatIds);
+        }
+      })
+      .catch(() => {});
+  };
+
   useEffect(() => {
     let active = true;
+    setServerBookedIds([]);
+    setCloudBookedIds([]);
+
     fetch(
       `/api/slots/${encodeURIComponent(event.id)}/${encodeURIComponent(
         venueChoice.id
@@ -77,15 +107,66 @@ export default function VenueBookingView({
         }
       })
       .catch(() => {});
+
+    fetchSlotBookedSeatsFromFirestore(slotKey)
+      .then((cloudIds) => {
+        if (active) setCloudBookedIds(cloudIds);
+      })
+      .catch(() => {});
+
+    const unsubscribeCloud = subscribeSlotBookedSeatsFromFirestore(slotKey, (cloudIds) => {
+      if (active) setCloudBookedIds(cloudIds);
+    });
+
+    let eventSource: EventSource | null = null;
+    if (typeof EventSource !== 'undefined') {
+      const streamUrl = `/api/slots/${encodeURIComponent(event.id)}/${encodeURIComponent(
+        venueChoice.id
+      )}/stream?showtime=${encodeURIComponent(showtime)}`;
+      eventSource = new EventSource(streamUrl);
+      eventSource.addEventListener('booked', (ev) => {
+        try {
+          const parsed = JSON.parse((ev as MessageEvent).data) as { seatIds?: string[] };
+          if (active && Array.isArray(parsed.seatIds)) {
+            setServerBookedIds(parsed.seatIds);
+          }
+        } catch {
+          // ignore malformed SSE chunk
+        }
+      });
+    }
+
     return () => {
       active = false;
+      unsubscribeCloud();
+      eventSource?.close();
     };
-  }, [event.id, venueChoice.id, showtime]);
+  }, [event.id, venueChoice.id, showtime, slotKey]);
 
   const mergedBookedSet = useMemo(
-    () => new Set([...bookedSeatIds, ...serverBookedIds]),
-    [bookedSeatIds, serverBookedIds]
+    () => new Set([...bookedSeatIds, ...serverBookedIds, ...cloudBookedIds]),
+    [bookedSeatIds, serverBookedIds, cloudBookedIds]
   );
+
+  // Auto-deselect any seat that just got locked by another user in real time
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      const conflicting = prev.filter((id) => mergedBookedSet.has(id));
+      if (conflicting.length === 0) return prev;
+      setSeatNotice(
+        `Seat${conflicting.length > 1 ? 's' : ''} ${conflicting.join(
+          ', '
+        )} ${conflicting.length > 1 ? 'were' : 'was'} just booked.`
+      );
+      return prev.filter((id) => !mergedBookedSet.has(id));
+    });
+  }, [mergedBookedSet]);
+
+  useEffect(() => {
+    if (!seatNotice) return;
+    const timer = window.setTimeout(() => setSeatNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [seatNotice]);
 
   const baseSeats = useMemo(
     () =>
@@ -93,9 +174,10 @@ export default function VenueBookingView({
         event.venueType,
         slotKey,
         mergedBookedSet,
-        venueChoice.tierPrices
+        venueChoice.tierPrices,
+        venueChoice.seatCount
       ),
-    [event.venueType, slotKey, mergedBookedSet, venueChoice.tierPrices]
+    [event.venueType, slotKey, mergedBookedSet, venueChoice.tierPrices, venueChoice.seatCount]
   );
 
   const displaySeats: SeatData[] = useMemo(() => {
@@ -142,6 +224,8 @@ export default function VenueBookingView({
       ? 'bg-rose-600 hover:bg-rose-500 text-white'
       : event.venueType === 'football'
       ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
+      : event.venueType === 'basketball'
+      ? 'bg-orange-600 hover:bg-orange-500 text-white'
       : 'bg-blue-600 hover:bg-blue-500 text-white';
 
   const handleToggleSeat = (seatId: string) => {
@@ -272,6 +356,16 @@ export default function VenueBookingView({
             )}
           </div>
         </div>
+
+        {seatNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-auto mt-2 inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50/95 px-3.5 py-2 text-xs font-semibold text-amber-950 shadow-lg"
+          >
+            <span>{seatNotice}</span>
+          </div>
+        )}
       </header>
 
       <CameraPresetBar
@@ -513,8 +607,10 @@ export default function VenueBookingView({
             showtime={showtime}
             selectedSeats={selectedSeats}
             pricing={pricing}
+            initialPhone={customerRawPhone}
             onClose={() => setPaymentModalOpen(false)}
             onSuccess={handleBookingSuccess}
+            onSlotRefreshNeeded={refreshServerBookedSeats}
           />
         </Suspense>
       )}
@@ -523,6 +619,22 @@ export default function VenueBookingView({
         <Suspense fallback={null}>
           <TicketPassModal
             booking={issuedTicket}
+            onBookingUpdated={(updated) => {
+              setIssuedTicket(updated);
+              onBookingUpdated(updated);
+            }}
+            onCancelBooking={async (b) => {
+              const res = await onCancelBooking(b);
+              if (res.ok) {
+                setIssuedTicket((prev) =>
+                  prev && prev.bookingId === b.bookingId
+                    ? { ...prev, paymentStatus: 'cancelled' }
+                    : prev
+                );
+                refreshServerBookedSeats();
+              }
+              return res;
+            }}
             onClose={() => setIssuedTicket(null)}
           />
         </Suspense>

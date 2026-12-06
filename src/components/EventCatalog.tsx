@@ -6,7 +6,9 @@ import {
   MapPin,
   Music,
   Navigation,
+  Search,
   Trophy,
+  X,
 } from 'lucide-react';
 import {
   AREA_OPTIONS,
@@ -23,6 +25,7 @@ import type { CategoryFilter } from './TopNav';
 
 interface EventCatalogProps {
   events: EventItem[];
+  loading?: boolean;
   activeCategory: CategoryFilter;
   onSelectCategory: (cat: CategoryFilter) => void;
   areaId: string;
@@ -39,6 +42,7 @@ const MOBILE_FILTERS: Array<{
   { value: 'All', label: 'All Events', activeClass: 'bg-slate-950 text-white' },
   { value: 'Movies', label: 'Movies', activeClass: 'bg-rose-600 text-white' },
   { value: 'Football', label: 'Football', activeClass: 'bg-emerald-600 text-white' },
+  { value: 'Basketball', label: 'Basketball', activeClass: 'bg-orange-600 text-white' },
   { value: 'Shows', label: 'Shows', activeClass: 'bg-blue-600 text-white' },
 ];
 
@@ -48,6 +52,9 @@ function CategoryIcon({ category }: { category: EventCategory }) {
   }
   if (category === 'Football') {
     return <Trophy className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />;
+  }
+  if (category === 'Basketball') {
+    return <Trophy className="h-3.5 w-3.5 text-orange-400" aria-hidden="true" />;
   }
   return <Music className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />;
 }
@@ -67,6 +74,14 @@ function getCategoryStyle(category: EventCategory) {
       buttonClass: 'bg-emerald-600 hover:bg-emerald-500 text-white focus-visible:outline-emerald-600',
       distanceClass: 'text-emerald-700',
       pinClass: 'text-emerald-600',
+    };
+  }
+  if (category === 'Basketball') {
+    return {
+      topStripe: 'bg-gradient-to-r from-orange-500 via-amber-500 to-rose-600',
+      buttonClass: 'bg-orange-600 hover:bg-orange-500 text-white focus-visible:outline-orange-600',
+      distanceClass: 'text-orange-700',
+      pinClass: 'text-orange-600',
     };
   }
   return {
@@ -122,6 +137,7 @@ function EventPoster({
 
 export default function EventCatalog({
   events,
+  loading = false,
   activeCategory,
   onSelectCategory,
   areaId,
@@ -129,6 +145,7 @@ export default function EventCatalog({
   onOpenVenuePicker,
   onOpenPartnerStudio,
 }: EventCatalogProps) {
+  const [searchQuery, setSearchQuery] = useState('');
   const areaOption = useMemo(() => getAreaOption(areaId), [areaId]);
 
   const orderedEvents = useMemo(
@@ -136,13 +153,43 @@ export default function EventCatalog({
     [events, areaId]
   );
 
-  const featuredEvent = events.find((e) => e.featured) ?? orderedEvents[0];
-  const featuredNearest = getNearbyVenuesForEvent(featuredEvent, areaId)[0];
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const matchesSearch = (ev: EventItem): boolean => {
+    if (!normalizedSearch) return true;
+    if (
+      ev.title.toLowerCase().includes(normalizedSearch) ||
+      ev.subtitle.toLowerCase().includes(normalizedSearch) ||
+      ev.category.toLowerCase().includes(normalizedSearch) ||
+      ev.city.toLowerCase().includes(normalizedSearch) ||
+      ev.metaLine.toLowerCase().includes(normalizedSearch)
+    ) {
+      return true;
+    }
+    return ev.venues.some(
+      (v) =>
+        v.name.toLowerCase().includes(normalizedSearch) ||
+        v.areaTag.toLowerCase().includes(normalizedSearch) ||
+        v.hallOrGround.toLowerCase().includes(normalizedSearch)
+    );
+  };
 
-  const gridEvents =
-    activeCategory === 'All'
-      ? orderedEvents.filter((e) => e.id !== featuredEvent.id)
-      : orderedEvents.filter((e) => e.category === activeCategory);
+  const featuredEvent = events.find((e) => e.featured) ?? orderedEvents[0];
+  const featuredNearest = featuredEvent
+    ? getNearbyVenuesForEvent(featuredEvent, areaId)[0]
+    : undefined;
+
+  const showFeaturedHero =
+    activeCategory === 'All' && normalizedSearch.length === 0 && Boolean(featuredEvent);
+
+  const gridEvents = useMemo(() => {
+    const byCat =
+      activeCategory === 'All'
+        ? showFeaturedHero && featuredEvent
+          ? orderedEvents.filter((e) => e.id !== featuredEvent.id)
+          : orderedEvents
+        : orderedEvents.filter((e) => e.category === activeCategory);
+    return normalizedSearch ? byCat.filter(matchesSearch) : byCat;
+  }, [activeCategory, featuredEvent, normalizedSearch, orderedEvents, showFeaturedHero]);
 
   const gridColsClass =
     gridEvents.length === 1
@@ -160,8 +207,8 @@ export default function EventCatalog({
       />
 
       <main className="relative mx-auto max-w-7xl px-4 pb-20 pt-5 sm:px-6 sm:pt-7 lg:px-8">
-        {/* Mobile Category Tabs + Crisp White Area Bar */}
-        <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        {/* Mobile Category Tabs + Crisp White Area Bar + Search Input */}
+        <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-2 overflow-x-auto pb-1 md:hidden">
             {MOBILE_FILTERS.map((f) => {
               const isActive = activeCategory === f.value;
@@ -218,10 +265,37 @@ export default function EventCatalog({
               })}
             </div>
           </div>
+
+          {/* Event & Venue Search */}
+          <div className="relative w-full lg:w-72">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              data-testid="catalog-search-input"
+              aria-label="Search movies, matches, concerts, or venues"
+              placeholder="Search movie, team, or venue..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="min-h-[44px] w-full rounded-2xl border border-slate-200/90 bg-white pl-10 pr-9 text-sm text-slate-950 shadow-xs placeholder:text-slate-400 focus:border-slate-950 focus:outline-none"
+            />
+            {searchQuery.length > 0 && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* High-Contrast Dark Obsidian Hero Showcase on All Events */}
-        {activeCategory === 'All' && (
+        {showFeaturedHero && featuredEvent && (
           <section
             aria-label="Featured premiere"
             className="group relative mb-12 overflow-hidden rounded-2xl bg-[#0e1526] text-white shadow-xl ring-1 ring-slate-900/10"
@@ -312,7 +386,9 @@ export default function EventCatalog({
                 id="catalog-heading"
                 className="font-display text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl"
               >
-                {activeCategory === 'All'
+                {normalizedSearch
+                  ? `Search Results for "${searchQuery.trim()}"`
+                  : activeCategory === 'All'
                   ? `Showing Near ${areaOption.shortLabel}`
                   : `${activeCategory} Near ${areaOption.shortLabel}`}
               </h2>
@@ -321,10 +397,48 @@ export default function EventCatalog({
               </p>
             </div>
             <span className="font-mono text-xs font-semibold text-slate-700 tabular-nums">
+              {loading ? 'Syncing venues · ' : ''}
               {gridEvents.length} {gridEvents.length === 1 ? 'listing' : 'listings'}
             </span>
           </div>
 
+          {loading && events.length === 0 ? (
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3" aria-busy="true">
+              {[0, 1, 2].map((idx) => (
+                <div
+                  key={idx}
+                  className="overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm animate-pulse"
+                >
+                  <div className="aspect-[4/3] w-full rounded-xl bg-slate-200" />
+                  <div className="mt-4 h-5 w-2/3 rounded bg-slate-200" />
+                  <div className="mt-2 h-4 w-full rounded bg-slate-100" />
+                  <div className="mt-5 h-10 w-full rounded-xl bg-slate-200" />
+                </div>
+              ))}
+            </div>
+          ) : gridEvents.length === 0 ? (
+            <div
+              data-testid="catalog-empty-state"
+              className="rounded-2xl border border-slate-200 bg-white px-6 py-12 text-center shadow-xs"
+            >
+              <p className="font-display text-lg font-bold text-slate-900">
+                No matching events or venues found
+              </p>
+              <p className="mt-1 text-sm text-slate-600">
+                Try another keyword or clear your active category &amp; search filters.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  onSelectCategory('All');
+                }}
+                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-slate-950 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
+              >
+                Reset Filters
+              </button>
+            </div>
+          ) : (
           <div className={`grid gap-6 ${gridColsClass}`}>
             {gridEvents.map((event) => {
               const nearest = getNearbyVenuesForEvent(event, areaId)[0];
@@ -334,12 +448,16 @@ export default function EventCatalog({
                   ? 'Nearby Theaters'
                   : event.venueType === 'football'
                   ? 'Match Grounds'
+                  : event.venueType === 'basketball'
+                  ? 'Hoops Arenas'
                   : 'Arena Venues';
               const nounSingular =
                 event.venueType === 'cinema'
                   ? 'theater'
                   : event.venueType === 'football'
                   ? 'ground'
+                  : event.venueType === 'basketball'
+                  ? 'court'
                   : 'arena';
               const nounPlural = `${nounSingular}s`;
 
@@ -429,6 +547,7 @@ export default function EventCatalog({
               );
             })}
           </div>
+          )}
         </section>
       </main>
     </div>

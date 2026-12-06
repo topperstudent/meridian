@@ -15,9 +15,20 @@ interface PartnerInventoryListProps {
   listings: ManagedListingView[];
   loading: boolean;
   onPreviewIn3D: (eventId: string, venueId: string) => void;
-  onSavePrices: (venueId: string, prices: { front: number; mid: number; vip: number }) => Promise<boolean>;
+  onSavePrices: (
+    venueId: string,
+    prices: { front: number; mid: number; vip: number },
+    seatCount?: number
+  ) => Promise<boolean>;
   onToggleStatus: (item: ManagedListingView) => Promise<void>;
   onDelete: (item: ManagedListingView) => Promise<void>;
+}
+
+function defaultSeatCountForType(venueType: ManagedListingView['venueType']): number {
+  if (venueType === 'cinema') return 158;
+  if (venueType === 'football') return 232;
+  if (venueType === 'basketball') return 200;
+  return 258;
 }
 
 export default function PartnerInventoryList({
@@ -34,6 +45,7 @@ export default function PartnerInventoryList({
   const [editFront, setEditFront] = useState('');
   const [editMid, setEditMid] = useState('');
   const [editVip, setEditVip] = useState('');
+  const [editSeats, setEditSeats] = useState('');
 
   const filteredListings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -48,11 +60,16 @@ export default function PartnerInventoryList({
   }, [listings, searchQuery]);
 
   const handleSave = async (venueId: string) => {
-    const ok = await onSavePrices(venueId, {
-      front: Number(editFront),
-      mid: Number(editMid),
-      vip: Number(editVip),
-    });
+    const parsedSeats = Number(editSeats);
+    const ok = await onSavePrices(
+      venueId,
+      {
+        front: Number(editFront),
+        mid: Number(editMid),
+        vip: Number(editVip),
+      },
+      Number.isFinite(parsedSeats) && parsedSeats >= 40 ? parsedSeats : undefined
+    );
     if (ok) {
       setEditingVenueId(null);
     }
@@ -144,7 +161,8 @@ export default function PartnerInventoryList({
                       {item.eventTitle} · {item.hallOrGround} · {item.areaTag}
                     </p>
                     <p className="mt-1 font-mono text-[11px] text-slate-600">
-                      Slots: {item.showtimes.join(' / ')}
+                      {item.seatCount ?? defaultSeatCountForType(item.venueType)} 3D seats · Slots:{' '}
+                      {item.showtimes.join(' / ')}
                     </p>
                   </div>
 
@@ -169,7 +187,7 @@ export default function PartnerInventoryList({
                         max={25000}
                         value={editFront}
                         onChange={(e) => setEditFront(e.target.value)}
-                        className="mt-0.5 w-24 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs"
+                        className="mt-0.5 w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs"
                       />
                     </div>
                     <div>
@@ -182,7 +200,7 @@ export default function PartnerInventoryList({
                         max={25000}
                         value={editMid}
                         onChange={(e) => setEditMid(e.target.value)}
-                        className="mt-0.5 w-24 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs"
+                        className="mt-0.5 w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs"
                       />
                     </div>
                     <div>
@@ -195,7 +213,20 @@ export default function PartnerInventoryList({
                         max={25000}
                         value={editVip}
                         onChange={(e) => setEditVip(e.target.value)}
-                        className="mt-0.5 w-24 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs"
+                        className="mt-0.5 w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-700">
+                        3D Seats
+                      </label>
+                      <input
+                        type="number"
+                        min={40}
+                        max={400}
+                        value={editSeats}
+                        onChange={(e) => setEditSeats(e.target.value)}
+                        className="mt-0.5 w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs"
                       />
                     </div>
                     <button
@@ -232,10 +263,13 @@ export default function PartnerInventoryList({
                       setEditFront(String(item.tierPrices.front));
                       setEditMid(String(item.tierPrices.mid));
                       setEditVip(String(item.tierPrices.vip));
+                      setEditSeats(
+                        String(item.seatCount ?? defaultSeatCountForType(item.venueType))
+                      );
                     }}
                     className="inline-flex min-h-[34px] items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
                   >
-                    Edit Prices
+                    Edit Prices &amp; Seats
                   </button>
 
                   <button

@@ -55,6 +55,8 @@ export default function VenuePickerModal({
       ? 'Nearby Theaters & Formats'
       : event.venueType === 'football'
       ? 'Select Match Ground & Area'
+      : event.venueType === 'basketball'
+      ? 'Select Basketball Court & Area'
       : 'Nearby Live Arenas';
 
   const ctaColor =
@@ -62,6 +64,8 @@ export default function VenuePickerModal({
       ? 'bg-rose-600 hover:bg-rose-500 text-white'
       : event.venueType === 'football'
       ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+      : event.venueType === 'basketball'
+      ? 'bg-orange-600 hover:bg-orange-500 text-white'
       : 'bg-blue-600 hover:bg-blue-500 text-white';
 
   return (

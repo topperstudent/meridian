@@ -554,3 +554,166 @@ export function createStageScreenTexture(
   tex.anisotropy = maxAnisotropy;
   return tex;
 }
+
+export function createBasketballCourtTexture(
+  maxAnisotropy: number,
+  homeColor = '#0284c7',
+  awayColor = '#ea580c',
+  groundLabel = 'MERIDIAN HOOPS ARENA'
+): THREE.CanvasTexture {
+  const w = 2048;
+  const h = 1120;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  // Dark painted apron border around hardwood
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, w, h);
+
+  const padX = 110;
+  const padY = 82;
+  const courtW = w - padX * 2;
+  const courtH = h - padY * 2;
+
+  // Glossy maple hardwood planks
+  const woodPalette = ['#d89d58', '#cf9149', '#dfad6d', '#c98740', '#d59952'];
+  const stripH = 22;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(padX, padY, courtW, courtH);
+  ctx.clip();
+
+  for (let y = padY, row = 0; y < padY + courtH; y += stripH, row++) {
+    let x = padX - ((row * 97) % 240);
+    let col = row * 3;
+    while (x < padX + courtW) {
+      const plankW = 140 + ((col * 53) % 110);
+      ctx.fillStyle = woodPalette[(row + col) % woodPalette.length];
+      ctx.fillRect(x, y, plankW + 1, stripH + 1);
+      ctx.strokeStyle = 'rgba(110, 58, 16, 0.24)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x, y, plankW, stripH);
+      x += plankW;
+      col++;
+    }
+  }
+
+  // Painted keys (left & right)
+  const keyW = 335;
+  const keyH = 280;
+  const cy = h / 2;
+  const cx = w / 2;
+
+  ctx.fillStyle = homeColor + 'cc';
+  ctx.fillRect(padX, cy - keyH / 2, keyW, keyH);
+  ctx.fillStyle = awayColor + 'cc';
+  ctx.fillRect(padX + courtW - keyW, cy - keyH / 2, keyW, keyH);
+
+  // Subtle center hardwood polish sheen
+  const sheen = ctx.createRadialGradient(cx, cy, 40, cx, cy, courtW * 0.55);
+  sheen.addColorStop(0, 'rgba(255, 248, 225, 0.22)');
+  sheen.addColorStop(0.55, 'rgba(255, 244, 214, 0.05)');
+  sheen.addColorStop(1, 'rgba(0, 0, 0, 0.14)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(padX, padY, courtW, courtH);
+
+  // Center circle emblem
+  ctx.fillStyle = homeColor;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 128, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = awayColor;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 128, -Math.PI / 2, Math.PI / 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 98, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Outer painted rim accent
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+  ctx.lineWidth = 7;
+  ctx.strokeRect(padX, padY, courtW, courtH);
+
+  // Half-court line
+  ctx.beginPath();
+  ctx.moveTo(cx, padY);
+  ctx.lineTo(cx, padY + courtH);
+  ctx.stroke();
+
+  // Center jump circle rings
+  ctx.beginPath();
+  ctx.arc(cx, cy, 128, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 46, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '800 54px Outfit, system-ui, sans-serif';
+  ctx.fillText('M', cx, cy + 2);
+
+  // Left & Right Key outlines, FT circles, & 3-point arcs
+  const hoopOffset = 94;
+  const threePtR = 395;
+  const cornerY = 74;
+
+  // Left side
+  ctx.strokeRect(padX, cy - keyH / 2, keyW, keyH);
+  ctx.beginPath();
+  ctx.arc(padX + keyW, cy, 108, -Math.PI / 2, Math.PI / 2);
+  ctx.stroke();
+  ctx.save();
+  ctx.setLineDash([14, 12]);
+  ctx.beginPath();
+  ctx.arc(padX + keyW, cy, 108, Math.PI / 2, (Math.PI * 3) / 2);
+  ctx.stroke();
+  ctx.restore();
+  ctx.beginPath();
+  ctx.moveTo(padX, padY + cornerY);
+  ctx.lineTo(padX + 195, padY + cornerY);
+  ctx.arc(padX + hoopOffset, cy, threePtR, -1.16, 1.16);
+  ctx.lineTo(padX, padY + courtH - cornerY);
+  ctx.stroke();
+
+  // Right side
+  ctx.strokeRect(padX + courtW - keyW, cy - keyH / 2, keyW, keyH);
+  ctx.beginPath();
+  ctx.arc(padX + courtW - keyW, cy, 108, Math.PI / 2, (Math.PI * 3) / 2);
+  ctx.stroke();
+  ctx.save();
+  ctx.setLineDash([14, 12]);
+  ctx.beginPath();
+  ctx.arc(padX + courtW - keyW, cy, 108, -Math.PI / 2, Math.PI / 2);
+  ctx.stroke();
+  ctx.restore();
+  ctx.beginPath();
+  ctx.moveTo(padX + courtW, padY + cornerY);
+  ctx.lineTo(padX + courtW - 195, padY + cornerY);
+  ctx.arc(padX + courtW - hoopOffset, cy, threePtR, Math.PI - 1.16, Math.PI + 1.16);
+  ctx.lineTo(padX + courtW, padY + courtH - cornerY);
+  ctx.stroke();
+
+  ctx.restore();
+
+  // Baseline apron branding
+  ctx.fillStyle = '#f8fafc';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 28px "JetBrains Mono", monospace';
+  ctx.fillText(groundLabel.toUpperCase().slice(0, 38), cx, padY / 2);
+  ctx.fillText('PRO HARDWOOD SERIES · 4D COURTSIDE', cx, h - padY / 2);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+

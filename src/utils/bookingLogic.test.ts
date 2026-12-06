@@ -8,7 +8,9 @@ import {
   generateBookingId,
   generateVenueSeats,
   getNearbyVenuesForEvent,
+  validateCustomerDetails,
 } from './bookingLogic';
+import { localConfirmDirectBooking } from './localFallback';
 
 test('generateVenueSeats generates >= 150 seats with ~20% booked across all 3 venue types', () => {
   const cinemaSeats = generateVenueSeats('cinema', 'eetha-19:45');
@@ -25,6 +27,13 @@ test('generateVenueSeats generates >= 150 seats with ~20% booked across all 3 ve
   assert.equal(showSeats.length, 258);
   const showBooked = showSeats.filter((s) => s.status === 'booked').length;
   assert.equal(showBooked, Math.round(258 * 0.2));
+
+  const hoopsSeats = generateVenueSeats('basketball', 'hoops-19:00');
+  assert.equal(hoopsSeats.length, 200);
+  const customSmall = generateVenueSeats('cinema', 'custom-80', new Set(), undefined, 80);
+  assert.equal(customSmall.length, 80);
+  const customLarge = generateVenueSeats('basketball', 'custom-300', new Set(), undefined, 300);
+  assert.equal(customLarge.length, 300);
 });
 
 test('generateVenueSeats respects persisted user-booked seat IDs', () => {
@@ -70,4 +79,61 @@ test('getNearbyVenuesForEvent sorts theaters and match grounds by selected area 
   assert.equal(blrNearby[0].id, 'kanteerava-blr');
   const delhiNearby = getNearbyVenuesForEvent(derby, 'delhi-saket');
   assert.equal(delhiNearby[0].id, 'jln-delhi-ground');
+});
+
+test('validateCustomerDetails enforces name, Indian 10-digit mobile, and email', () => {
+  const valid = validateCustomerDetails({
+    fullName: '  Aarav   Sharma ',
+    mobile: '+91 98765 43210',
+    email: 'Aarav.Sharma@Example.IN',
+  });
+  assert.equal(valid.valid, true);
+  assert.equal(valid.normalized.fullName, 'Aarav Sharma');
+  assert.equal(valid.normalized.mobileE164, '+919876543210');
+  assert.equal(valid.normalized.email, 'aarav.sharma@example.in');
+
+  const badName = validateCustomerDetails({
+    fullName: 'A',
+    mobile: '9876543210',
+    email: 'a@b.com',
+  });
+  assert.equal(badName.valid, false);
+  assert.ok(badName.errors.fullName);
+
+  const badMobile = validateCustomerDetails({
+    fullName: 'Aarav Sharma',
+    mobile: '5123456789',
+    email: 'a@b.com',
+  });
+  assert.equal(badMobile.valid, false);
+  assert.ok(badMobile.errors.mobile);
+
+  const badEmail = validateCustomerDetails({
+    fullName: 'Aarav Sharma',
+    mobile: '9876543210',
+    email: 'not-an-email',
+  });
+  assert.equal(badEmail.valid, false);
+  assert.ok(badEmail.errors.email);
+});
+
+test('localConfirmDirectBooking always marks offline fallback tickets as unverified DEMO (never PAID)', () => {
+  const eetha = EVENTS.find((e) => e.id === 'eetha-2026')!;
+  const venue = eetha.venues[0];
+  const seats = generateVenueSeats(eetha.venueType, `${eetha.id}::${venue.id}::${venue.showtimes[0]}`);
+  const picked = seats.filter((s) => s.status === 'available').slice(0, 2);
+  const booking = localConfirmDirectBooking({
+    event: eetha,
+    venueChoice: venue,
+    showtime: venue.showtimes[0],
+    selectedSeats: picked,
+    paymentMethod: 'upi',
+    phone: '9876543210',
+    customerName: 'Demo User',
+    customerEmail: 'demo@example.com',
+  });
+
+  assert.equal(booking.isDemo, true);
+  assert.equal(booking.paymentStatus, 'demo');
+  assert.match(booking.passSignature ?? '', /^DEMO-/);
 });

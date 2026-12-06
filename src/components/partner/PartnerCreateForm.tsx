@@ -6,6 +6,7 @@ import {
   type EventItem,
   type VenueVibeKey,
 } from '../../data/events';
+import { createFirestoreListing, isFirebaseToken } from '../../services/firestoreService';
 import { safeFetchJson } from '../../utils/apiClient';
 import { isLocalFallbackToken, localCreateListing } from '../../utils/localFallback';
 import type { ManagedListingView, PartnerSession } from '../PartnerStudio';
@@ -25,7 +26,15 @@ const PRICE_INPUT_CLASS =
 
 const CATEGORY_PRESETS: Record<
   EventCategory,
-  { hall: string; features: string; showtimes: string; front: string; mid: string; vip: string }
+  {
+    hall: string;
+    features: string;
+    showtimes: string;
+    front: string;
+    mid: string;
+    vip: string;
+    seatCount: string;
+  }
 > = {
   Movies: {
     hall: 'IMAX Laser · Audi 1',
@@ -34,6 +43,7 @@ const CATEGORY_PRESETS: Record<
     front: '380',
     mid: '620',
     vip: '1050',
+    seatCount: '158',
   },
   Football: {
     hall: 'Main Pitch · West Stand',
@@ -42,6 +52,16 @@ const CATEGORY_PRESETS: Record<
     front: '800',
     mid: '1600',
     vip: '3400',
+    seatCount: '232',
+  },
+  Basketball: {
+    hall: 'Center Court · Hardwood 4D Bowl',
+    features: 'Maple Hardwood · 4-Sided Jumbotron · Courtside VIP',
+    showtimes: '19:00 Tip-off, 21:15 Tip-off',
+    front: '800',
+    mid: '1600',
+    vip: '3600',
+    seatCount: '200',
   },
   Shows: {
     hall: 'Main Pavilion · Thrust Stage',
@@ -50,6 +70,7 @@ const CATEGORY_PRESETS: Record<
     front: '650',
     mid: '1300',
     vip: '2600',
+    seatCount: '258',
   },
 };
 
@@ -72,6 +93,7 @@ export default function PartnerCreateForm({
   const [features, setFeatures] = useState(CATEGORY_PRESETS.Movies.features);
   const [vibe, setVibe] = useState<VenueVibeKey>('crimson');
   const [showtimesText, setShowtimesText] = useState(CATEGORY_PRESETS.Movies.showtimes);
+  const [seatCount, setSeatCount] = useState(CATEGORY_PRESETS.Movies.seatCount);
   const [priceFront, setPriceFront] = useState(CATEGORY_PRESETS.Movies.front);
   const [priceMid, setPriceMid] = useState(CATEGORY_PRESETS.Movies.mid);
   const [priceVip, setPriceVip] = useState(CATEGORY_PRESETS.Movies.vip);
@@ -84,10 +106,13 @@ export default function PartnerCreateForm({
         ? CATEGORY_PRESETS.Movies
         : nextCat === 'Football'
         ? CATEGORY_PRESETS.Football
+        : nextCat === 'Basketball'
+        ? CATEGORY_PRESETS.Basketball
         : CATEGORY_PRESETS.Shows;
     setHallOrGround(preset.hall);
     setFeatures(preset.features);
     setShowtimesText(preset.showtimes);
+    setSeatCount(preset.seatCount);
     setPriceFront(preset.front);
     setPriceMid(preset.mid);
     setPriceVip(preset.vip);
@@ -101,10 +126,13 @@ export default function PartnerCreateForm({
         ? 'cinema'
         : category === 'Football'
         ? 'football'
+        : category === 'Basketball'
+        ? 'basketball'
         : 'show';
 
     if (targetType === 'cinema') return ['Standard (₹)', 'Club (₹)', 'Recliner (₹)'];
     if (targetType === 'football') return ['Upper Stand (₹)', 'Lower (₹)', 'Pitch VIP (₹)'];
+    if (targetType === 'basketball') return ['Upper Deck (₹)', 'Lower Bowl (₹)', 'Courtside (₹)'];
     return ['Balcony (₹)', 'Lower Bowl (₹)', 'VIP Floor (₹)'];
   }, [mode, existingEventId, events, category]);
 
@@ -132,12 +160,22 @@ export default function PartnerCreateForm({
         features,
         vibe,
         showtimes: parsedShowtimes,
+        seatCount: Math.max(40, Math.min(400, Math.round(Number(seatCount) || 160))),
         tierPrices: {
           front: Number(priceFront),
           mid: Number(priceMid),
           vip: Number(priceVip),
         },
       };
+
+      if (isFirebaseToken(authToken)) {
+        const fbRes = await createFirestoreListing(session, events, payload);
+        setTitle('');
+        setSubtitle('');
+        setVenueName('');
+        onCreated(fbRes.listing, fbRes.events);
+        return;
+      }
 
       if (isLocalFallbackToken(authToken)) {
         const localRes = localCreateListing(events, session, payload);
@@ -234,26 +272,26 @@ export default function PartnerCreateForm({
           <>
             <div>
               <span className="block text-xs font-semibold text-slate-800">Category</span>
-              <div className="mt-1.5 grid grid-cols-3 gap-1.5">
-                {(['Movies', 'Football', 'Shows'] as const).map((cat) => (
+              <div className="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                {(['Movies', 'Football', 'Basketball', 'Shows'] as const).map((cat) => (
                   <button
                     key={cat}
                     type="button"
                     onClick={() => handleCategoryChange(cat)}
-                    className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl border px-2 text-xs font-semibold transition-colors cursor-pointer ${
                       category === cat
                         ? 'border-slate-950 bg-slate-950 text-white'
                         : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     {cat === 'Movies' ? (
-                      <Film className="h-3.5 w-3.5" aria-hidden="true" />
-                    ) : cat === 'Football' ? (
-                      <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Film className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    ) : cat === 'Football' || cat === 'Basketball' ? (
+                      <Trophy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     ) : (
-                      <Music className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Music className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     )}
-                    <span>{cat}</span>
+                    <span className="truncate">{cat}</span>
                   </button>
                 ))}
               </div>
@@ -264,7 +302,9 @@ export default function PartnerCreateForm({
                 {category === 'Movies'
                   ? 'Movie Title'
                   : category === 'Football'
-                  ? 'Match Fixture (e.g. Goa FC vs Chennaiyin)'
+                  ? 'Football Match Fixture (e.g. Goa FC vs Chennaiyin)'
+                  : category === 'Basketball'
+                  ? 'Basketball Match (e.g. Mumbai Surge vs Pune Hoop)'
                   : 'Concert / Show Title'}
               </label>
               <input
@@ -277,6 +317,8 @@ export default function PartnerCreateForm({
                     ? 'e.g. Chhaava IMAX'
                     : category === 'Football'
                     ? 'e.g. FC Goa vs Odisha FC'
+                    : category === 'Basketball'
+                    ? 'e.g. Mumbai Surge vs Bengaluru Ballers'
                     : 'e.g. Arijit Symphony Live'
                 }
                 value={title}
@@ -390,13 +432,13 @@ export default function PartnerCreateForm({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
             <label
               htmlFor="listing-showtimes"
               className="block text-xs font-semibold text-slate-800"
             >
-              Showtimes (comma-separated)
+              Showtimes (comma)
             </label>
             <input
               id="listing-showtimes"
@@ -405,6 +447,26 @@ export default function PartnerCreateForm({
               value={showtimesText}
               onChange={(e) => setShowtimesText(e.target.value)}
               className="mt-1 min-h-[42px] w-full rounded-xl border border-slate-300 px-3 font-mono text-xs text-slate-950 focus:border-slate-950 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="listing-seat-count"
+              className="block text-xs font-semibold text-slate-800"
+            >
+              Total 3D Seats (40–400)
+            </label>
+            <input
+              id="listing-seat-count"
+              data-testid="listing-seat-count-input"
+              type="number"
+              min={40}
+              max={400}
+              required
+              value={seatCount}
+              onChange={(e) => setSeatCount(e.target.value)}
+              className="mt-1 min-h-[42px] w-full rounded-xl border border-slate-300 px-3 font-mono text-sm font-bold text-slate-950 focus:border-slate-950 focus:outline-none"
             />
           </div>
 
@@ -422,7 +484,7 @@ export default function PartnerCreateForm({
                   key={vb.id}
                   type="button"
                   onClick={() => setVibe(vb.id)}
-                  className={`min-h-[42px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`min-h-[42px] rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer ${
                     vibe === vb.id
                       ? 'border-slate-950 bg-slate-950 text-white'
                       : 'border-slate-200 bg-slate-50 text-slate-700'

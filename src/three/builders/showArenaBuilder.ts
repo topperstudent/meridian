@@ -480,6 +480,14 @@ export function buildShowArenaScene(
         target: new THREE.Vector3(0, 3.2, -14.5),
       },
     },
+    animate: (elapsedSec: number) => {
+      const wave = 0.5 + 0.5 * Math.sin(elapsedSec * 2.2);
+      cyanTrimMat.emissiveIntensity = 1.45 + wave * 0.55;
+      goldTrimMat.emissiveIntensity = 1.35 + (1 - wave) * 0.5;
+      beamMatCyan.opacity = 0.05 + wave * 0.03;
+      beamMatGold.opacity = 0.045 + (1 - wave) * 0.025;
+      stageGlow.intensity = 28 + Math.sin(elapsedSec * 1.8) * 5;
+    },
     dispose: () => {
       disposables.forEach((d) => d.dispose());
     },

@@ -1,6 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Building2, CheckCircle2, LogOut } from 'lucide-react';
-import type { EventCategory, EventItem, TierPrices, VenueVibeKey } from '../data/events';
+import type {
+  EventCategory,
+  EventItem,
+  TierPrices,
+  VenueType,
+  VenueVibeKey,
+} from '../data/events';
+import {
+  deleteFirestoreListing,
+  fetchLiveFirestoreEvents,
+  fetchManagedFirestoreListings,
+  isFirebaseToken,
+  updateFirestoreListing,
+} from '../services/firestoreService';
 import { safeFetchJson } from '../utils/apiClient';
 import { formatINR } from '../utils/bookingLogic';
 import { isLocalFallbackToken, localGetListings } from '../utils/localFallback';
@@ -20,13 +33,14 @@ export interface ManagedListingView {
   eventId: string;
   eventTitle: string;
   category: EventCategory;
-  venueType: 'cinema' | 'football' | 'show';
+  venueType: VenueType;
   venueName: string;
   areaTag: string;
   hallOrGround: string;
   features: string;
   vibe: VenueVibeKey;
   showtimes: string[];
+  seatCount?: number;
   tierPrices: TierPrices;
   status: 'live' | 'paused';
   ownerId: string;
@@ -91,6 +105,25 @@ export default function PartnerStudio({
     let active = true;
     setLoadingListings(true);
 
+    if (isFirebaseToken(authToken)) {
+      fetchManagedFirestoreListings(session)
+        .then((items) => {
+          if (active) setListings(items);
+        })
+        .catch((err) => {
+          if (active) {
+            setFormError(err instanceof Error ? err.message : 'Failed to load listings.');
+          }
+        })
+        .finally(() => {
+          if (active) setLoadingListings(false);
+        });
+
+      return () => {
+        active = false;
+      };
+    }
+
     safeFetchJson<{ ok?: boolean; listings?: ManagedListingView[]; events?: EventItem[] }>(
       '/api/partner/listings',
       {
@@ -120,6 +153,19 @@ export default function PartnerStudio({
   const handleToggleStatus = async (item: ManagedListingView) => {
     if (!authToken) return;
     const nextStatus = item.status === 'live' ? 'paused' : 'live';
+    if (isFirebaseToken(authToken)) {
+      try {
+        await updateFirestoreListing(item.venueId, { status: nextStatus });
+        setListings((prev) =>
+          prev.map((l) => (l.venueId === item.venueId ? { ...l, status: nextStatus } : l))
+        );
+        const refreshed = await fetchLiveFirestoreEvents(events);
+        onCatalogUpdated(refreshed);
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : 'Could not update listing status.');
+      }
+      return;
+    }
     if (isLocalFallbackToken(authToken)) {
       setListings((prev) =>
         prev.map((l) => (l.venueId === item.venueId ? { ...l, status: nextStatus } : l))
@@ -144,12 +190,47 @@ export default function PartnerStudio({
     }
   };
 
-  const handleSavePrices = async (venueId: string, tierPrices: TierPrices): Promise<boolean> => {
+  const handleSavePrices = async (
+    venueId: string,
+    tierPrices: TierPrices,
+    seatCount?: number
+  ): Promise<boolean> => {
     if (!authToken) return false;
     setFormError(null);
+    const cleanSeatCount =
+      typeof seatCount === 'number' && Number.isFinite(seatCount)
+        ? Math.max(40, Math.min(400, Math.round(seatCount)))
+        : undefined;
+
+    if (isFirebaseToken(authToken)) {
+      try {
+        await updateFirestoreListing(venueId, {
+          tierPrices,
+          ...(cleanSeatCount ? { seatCount: cleanSeatCount } : {}),
+        });
+        setListings((prev) =>
+          prev.map((l) =>
+            l.venueId === venueId
+              ? { ...l, tierPrices, ...(cleanSeatCount ? { seatCount: cleanSeatCount } : {}) }
+              : l
+          )
+        );
+        const refreshed = await fetchLiveFirestoreEvents(events);
+        onCatalogUpdated(refreshed);
+        setStatusMessage('Updated ticket prices & seat capacity in Cloud Firestore.');
+        return true;
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : 'Failed to update ticket prices.');
+        return false;
+      }
+    }
     if (isLocalFallbackToken(authToken)) {
       setListings((prev) =>
-        prev.map((l) => (l.venueId === venueId ? { ...l, tierPrices } : l))
+        prev.map((l) =>
+          l.venueId === venueId
+            ? { ...l, tierPrices, ...(cleanSeatCount ? { seatCount: cleanSeatCount } : {}) }
+            : l
+        )
       );
       setStatusMessage('Updated ticket tier prices.');
       return true;
@@ -165,7 +246,10 @@ export default function PartnerStudio({
         'Content-Type': 'application/json',
         Authorization: `Bearer ${authToken}`,
       },
-      body: JSON.stringify({ tierPrices }),
+      body: JSON.stringify({
+        tierPrices,
+        ...(cleanSeatCount ? { seatCount: cleanSeatCount } : {}),
+      }),
     });
     if (!res.ok || !res.data?.ok || !res.data.listing) {
       setFormError(res.error || res.data?.error || 'Failed to update ticket prices.');
@@ -173,13 +257,25 @@ export default function PartnerStudio({
     }
     setListings((prev) => prev.map((l) => (l.venueId === venueId ? res.data!.listing! : l)));
     if (Array.isArray(res.data.events)) onCatalogUpdated(res.data.events);
-    setStatusMessage(`Updated ticket tier prices for ${res.data.listing.venueName}.`);
+    setStatusMessage(`Updated ticket tier prices & seats for ${res.data.listing.venueName}.`);
     return true;
   };
 
   const handleDeleteListing = async (item: ManagedListingView) => {
     if (!authToken) return;
     setFormError(null);
+    if (isFirebaseToken(authToken)) {
+      try {
+        await deleteFirestoreListing(item.venueId);
+        setListings((prev) => prev.filter((l) => l.venueId !== item.venueId));
+        const refreshed = await fetchLiveFirestoreEvents(events);
+        onCatalogUpdated(refreshed);
+        setStatusMessage(`Removed "${item.venueName}" from live listings.`);
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : 'Could not remove listing.');
+      }
+      return;
+    }
     if (isLocalFallbackToken(authToken)) {
       setListings((prev) => prev.filter((l) => l.venueId !== item.venueId));
       setStatusMessage(`Removed "${item.venueName}" from live listings.`);

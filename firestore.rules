@@ -1,0 +1,274 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3: Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'sanjaydhumal7567@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'organizationName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'organizationName', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.organizationName is string && data.organizationName.size() >= 2 && data.organizationName.size() <= 64
+        && data.role in ['partner', 'admin']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['uid', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid)
+        && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidListing(data) {
+      return data.keys().hasAll([
+          'listingId', 'mode', 'category', 'title', 'subtitle', 'venueId', 'venueName',
+          'areaId', 'areaTag', 'distanceKm', 'hallOrGround', 'features', 'vibe',
+          'showtimes', 'priceFront', 'priceMid', 'priceVip', 'status',
+          'ownerId', 'ownerName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'listingId', 'mode', 'existingEventId', 'category', 'title', 'subtitle', 'venueId', 'venueName',
+          'areaId', 'areaTag', 'distanceKm', 'hallOrGround', 'features', 'vibe',
+          'showtimes', 'seatCount', 'priceFront', 'priceMid', 'priceVip', 'status',
+          'ownerId', 'ownerName', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.listingId)
+        && data.mode in ['new_event', 'add_venue']
+        && (!('existingEventId' in data) || (data.existingEventId is string && data.existingEventId.size() <= 80))
+        && data.category in ['Movies', 'Football', 'Basketball', 'Shows']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 80
+        && data.subtitle is string && data.subtitle.size() <= 160
+        && isValidId(data.venueId)
+        && data.venueName is string && data.venueName.size() >= 2 && data.venueName.size() <= 80
+        && data.areaId in ['mumbai-bandra', 'mumbai-andheri', 'bengaluru-indiranagar', 'delhi-saket']
+        && data.areaTag is string && data.areaTag.size() >= 2 && data.areaTag.size() <= 60
+        && data.distanceKm is number && data.distanceKm >= 0.1 && data.distanceKm <= 60
+        && data.hallOrGround is string && data.hallOrGround.size() >= 2 && data.hallOrGround.size() <= 60
+        && data.features is string && data.features.size() >= 2 && data.features.size() <= 140
+        && data.vibe in ['crimson', 'cobalt', 'emerald']
+        && data.showtimes is list && data.showtimes.size() >= 1 && data.showtimes.size() <= 6
+        && data.showtimes[0] is string && data.showtimes[0].size() >= 3 && data.showtimes[0].size() <= 24
+        && (!('seatCount' in data) || (data.seatCount is number && data.seatCount >= 40 && data.seatCount <= 400))
+        && data.priceFront is number && data.priceFront >= 100 && data.priceFront <= 25000
+        && data.priceMid is number && data.priceMid >= 100 && data.priceMid <= 25000
+        && data.priceVip is number && data.priceVip >= 100 && data.priceVip <= 25000
+        && data.status in ['live', 'paused']
+        && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() >= 2 && data.ownerName.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'bookingId', 'userId', 'eventId', 'eventTitle', 'venueId', 'venueName',
+          'venueAreaTag', 'venueType', 'showtime', 'seatIds', 'subtotal',
+          'bookingFee', 'total', 'paymentMethod', 'passLabel', 'passSignature', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'bookingId', 'userId', 'eventId', 'eventTitle', 'venueId', 'venueName',
+          'venueAreaTag', 'venueType', 'showtime', 'seatIds', 'subtotal',
+          'bookingFee', 'total', 'paymentMethod', 'passLabel', 'passSignature',
+          'customerName', 'paymentStatus', 'razorpayOrderId', 'razorpayPaymentId',
+          'qrVerificationToken', 'cancelledAt', 'redeemedAt', 'createdAt'
+        ])
+        && data.bookingId is string && data.bookingId.matches('^MRD-[A-Z2-9]{6}$')
+        && isValidId(data.userId)
+        && data.eventId is string && data.eventId.size() >= 1 && data.eventId.size() <= 80
+        && data.eventTitle is string && data.eventTitle.size() >= 1 && data.eventTitle.size() <= 100
+        && data.venueId is string && data.venueId.size() >= 1 && data.venueId.size() <= 80
+        && data.venueName is string && data.venueName.size() >= 1 && data.venueName.size() <= 100
+        && data.venueAreaTag is string && data.venueAreaTag.size() <= 80
+        && data.venueType in ['cinema', 'football', 'basketball', 'show']
+        && data.showtime is string && data.showtime.size() >= 1 && data.showtime.size() <= 24
+        && data.seatIds is list && data.seatIds.size() >= 1 && data.seatIds.size() <= 10
+        && data.seatIds[0] is string && data.seatIds[0].size() >= 2 && data.seatIds[0].size() <= 20
+        && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 500000
+        && data.bookingFee is number && data.bookingFee >= 0 && data.bookingFee <= 100000
+        && data.total is number && data.total >= 0 && data.total <= 600000
+        && data.paymentMethod in ['upi', 'card', 'netbanking', 'razorpay']
+        && data.passLabel is string && data.passLabel.size() >= 1 && data.passLabel.size() <= 40
+        && data.passSignature is string && data.passSignature.size() >= 4 && data.passSignature.size() <= 24
+        && (!('customerName' in data) || (data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 80))
+        && (!('paymentStatus' in data) || data.paymentStatus in ['paid_test', 'demo', 'cancelled', 'redeemed'])
+        && (!('razorpayOrderId' in data) || (data.razorpayOrderId is string && data.razorpayOrderId.size() <= 80))
+        && (!('razorpayPaymentId' in data) || (data.razorpayPaymentId is string && data.razorpayPaymentId.size() <= 80))
+        && (!('qrVerificationToken' in data) || (data.qrVerificationToken is string && data.qrVerificationToken.size() <= 40))
+        && (!('cancelledAt' in data) || (data.cancelledAt is string && data.cancelledAt.size() <= 40))
+        && (!('redeemedAt' in data) || (data.redeemedAt is string && data.redeemedAt.size() <= 40))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSlotSeat(data) {
+      return data.keys().hasAll(['slotSeatId', 'slotKey', 'seatId', 'bookingId', 'bookedBy', 'createdAt'])
+        && data.keys().hasOnly(['slotSeatId', 'slotKey', 'seatId', 'bookingId', 'bookedBy', 'createdAt'])
+        && isValidId(data.slotSeatId)
+        && data.slotKey is string && data.slotKey.size() >= 3 && data.slotKey.size() <= 160
+        && data.seatId is string && data.seatId.size() >= 2 && data.seatId.size() <= 20
+        && data.bookingId is string && data.bookingId.matches('^MRD-[A-Z2-9]{6}$')
+        && isValidId(data.bookedBy)
+        && data.createdAt is timestamp;
+    }
+
+    // Startup connection validation probe
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // User profiles (PII-free, owner or admin only)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && (incoming().role == 'partner' || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'organizationName', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Explicit Admin RBAC registry
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(userId)
+        && isValidAdminRole(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Partner & Admin Venue Listings
+    match /listings/{listingId} {
+      allow get: if isValidId(listingId)
+        && (existing().status == 'live' || isOwner(existing().ownerId) || isAdmin());
+      allow list: if resource.data.status == 'live'
+        || (isSignedIn() && resource.data.ownerId == request.auth.uid)
+        || isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(listingId)
+        && isValidListing(incoming())
+        && incoming().listingId == listingId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(listingId)
+        && isValidListing(incoming())
+        && incoming().listingId == existing().listingId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(existing().ownerId) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'hallOrGround', 'features', 'vibe', 'showtimes', 'seatCount',
+            'priceFront', 'priceMid', 'priceVip', 'status', 'updatedAt'
+          ]))
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(listingId)
+        && (isAdmin() || isOwner(existing().ownerId));
+    }
+
+    // User E-Ticket Bookings (Strictly isolated to owner or admin)
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn()
+        && isValidId(bookingId)
+        && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().bookingId == bookingId
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(bookingId) && (
+        isAdmin() || (
+          isVerifiedUser()
+          && existing().userId == request.auth.uid
+          && isValidBooking(incoming())
+          && incoming().bookingId == existing().bookingId
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'cancelledAt'])
+          && incoming().paymentStatus == 'cancelled'
+          && (!('paymentStatus' in existing()) || existing().paymentStatus in ['paid_test', 'demo'])
+        )
+      );
+      allow delete: if isAdmin() && isValidId(bookingId);
+    }
+
+    // Atomic Seat Locks (Publicly readable for seat availability, atomically tied to a Booking)
+    match /slotSeats/{slotSeatId} {
+      allow get: if isValidId(slotSeatId);
+      allow list: if resource.data.slotKey is string;
+      allow create: if isVerifiedUser()
+        && isValidId(slotSeatId)
+        && isValidSlotSeat(incoming())
+        && incoming().slotSeatId == slotSeatId
+        && incoming().bookedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId));
+      allow update: if isAdmin() && isValidId(slotSeatId);
+      allow delete: if isValidId(slotSeatId)
+        && (isAdmin() || (isVerifiedUser() && existing().bookedBy == request.auth.uid));
+    }
+  }
+}

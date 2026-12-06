@@ -200,6 +200,7 @@ export function localCreateListing(
     features: string;
     vibe: VenueVibeKey;
     showtimes: string[];
+    seatCount?: number;
     tierPrices: TierPrices;
   }
 ): { ok: boolean; listing?: ManagedListingView; events?: EventItem[]; error?: string } {
@@ -213,6 +214,10 @@ export function localCreateListing(
         : Number((input.distanceKm + 6.5 + idx * 3.1).toFixed(1)),
     ])
   );
+  const cleanSeatCount =
+    typeof input.seatCount === 'number' && Number.isFinite(input.seatCount)
+      ? Math.max(40, Math.min(400, Math.round(input.seatCount)))
+      : undefined;
 
   const newVenue: VenueLocationOption = {
     id: venueId,
@@ -223,6 +228,7 @@ export function localCreateListing(
     vibe: input.vibe,
     distanceKmByArea,
     showtimes: input.showtimes.length > 0 ? input.showtimes : ['19:30'],
+    ...(cleanSeatCount !== undefined ? { seatCount: cleanSeatCount } : {}),
     tierPrices: input.tierPrices,
     ownerId: session.partnerId,
     ownerName: session.organizationName,
@@ -232,7 +238,13 @@ export function localCreateListing(
   let eventTitle = '';
   let category: EventCategory = input.category;
   let venueType: VenueType =
-    category === 'Movies' ? 'cinema' : category === 'Football' ? 'football' : 'show';
+    category === 'Movies'
+      ? 'cinema'
+      : category === 'Football'
+      ? 'football'
+      : category === 'Basketball'
+      ? 'basketball'
+      : 'show';
 
   const baseEvents = events.length > 0 ? events : EVENTS;
   let nextEvents = [...baseEvents];
@@ -261,7 +273,28 @@ export function localCreateListing(
         ? '/src/assets/images/hero_eetha_cinema_1796533406131.webp'
         : category === 'Football'
         ? '/src/assets/images/football_stadium_night_1796533408139.webp'
+        : category === 'Basketball'
+        ? '/src/assets/images/basketball_arena_night_1796548121549.jpg'
         : '/src/assets/images/concert_arena_show_1796533408837.webp';
+
+    const parts = eventTitle.split(/\s+vs\s+/i);
+    const matchMeta =
+      venueType === 'football' || venueType === 'basketball'
+        ? {
+            competition:
+              venueType === 'basketball'
+                ? 'PRO HARDWOOD SERIES · LIVE FIXTURE'
+                : 'MATCHDAY · FLOODLIGHT FIXTURE',
+            homeTeam: (parts[0] || 'Home Squad').trim().slice(0, 28),
+            awayTeam: (parts[1] || 'Visitors').trim().slice(0, 28),
+            homeShort:
+              (parts[0] || 'HOME').replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'HOME',
+            awayShort:
+              (parts[1] || 'AWAY').replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'AWAY',
+            homeColor: '#0284c7',
+            awayColor: venueType === 'basketball' ? '#ea580c' : '#e11d48',
+          }
+        : undefined;
 
     const newEvent: EventItem = {
       id: eventId,
@@ -276,6 +309,7 @@ export function localCreateListing(
       image,
       metaLine: `${category} · ${newVenue.hallOrGround} · Listed by ${session.organizationName}`,
       startingPrice: Math.min(input.tierPrices.front, input.tierPrices.mid, input.tierPrices.vip),
+      ...(matchMeta ? { matchMeta } : {}),
       venues: [newVenue],
     };
     nextEvents = [newEvent, ...nextEvents];
@@ -293,6 +327,7 @@ export function localCreateListing(
     features: newVenue.features,
     vibe: newVenue.vibe,
     showtimes: newVenue.showtimes,
+    ...(cleanSeatCount !== undefined ? { seatCount: cleanSeatCount } : {}),
     tierPrices: input.tierPrices,
     status: 'live',
     ownerId: session.partnerId,
@@ -312,15 +347,18 @@ export function localConfirmDirectBooking(params: {
   venueChoice: VenueLocationOption;
   showtime: string;
   selectedSeats: SeatData[];
-  paymentMethod: 'upi' | 'card' | 'netbanking';
+  paymentMethod: 'upi' | 'card' | 'netbanking' | 'razorpay';
   phone: string;
+  customerName?: string;
+  customerEmail?: string;
 }): ConfirmedBooking {
   const slotKey = `${params.event.id}::${params.venueChoice.id}::${params.showtime}`;
   const validSeats = generateVenueSeats(
     params.event.venueType,
     slotKey,
     new Set(),
-    params.venueChoice.tierPrices
+    params.venueChoice.tierPrices,
+    params.venueChoice.seatCount
   );
   const byId = new Map(validSeats.map((s) => [s.id, s]));
   const reserved: SeatData[] = params.selectedSeats.map((s) => {
@@ -330,7 +368,7 @@ export function localConfirmDirectBooking(params: {
   const pricing = calculatePricing(reserved);
   const digits = params.phone.replace(/\D/g, '');
   const maskedPhone =
-    digits.length >= 4 ? `+91 •••••${digits.slice(-4)}` : 'Instant Pass';
+    digits.length >= 4 ? `+91 •••••${digits.slice(-4)}` : 'Demo Pass';
 
   return {
     bookingId: generateBookingId('MRD'),
@@ -343,12 +381,17 @@ export function localConfirmDirectBooking(params: {
     showtime: params.showtime,
     seats: reserved,
     pricing,
+    ...(params.customerName ? { customerName: params.customerName } : {}),
+    ...(params.customerEmail ? { customerEmail: params.customerEmail } : {}),
     verifiedPhoneMasked: maskedPhone,
-    passSignature: randomHex(6).toUpperCase(),
+    passSignature: `DEMO-${randomHex(3).toUpperCase()}`,
     paymentMethod: params.paymentMethod,
+    paymentStatus: 'demo',
+    isDemo: true,
     createdAt: new Date().toLocaleTimeString('en-IN', {
       hour: '2-digit',
       minute: '2-digit',
     }),
   };
 }
+

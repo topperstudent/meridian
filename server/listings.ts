@@ -39,6 +39,7 @@ export interface ManagedListingView {
   features: string;
   vibe: VenueVibeKey;
   showtimes: string[];
+  seatCount?: number;
   tierPrices: TierPrices;
   status: 'live' | 'paused';
   ownerId: string;
@@ -61,6 +62,7 @@ export interface CreateListingInput {
   features: string;
   vibe: VenueVibeKey;
   showtimes: string[];
+  seatCount?: number;
   tierPrices: TierPrices;
   homeTeam?: string;
   awayTeam?: string;
@@ -71,25 +73,77 @@ export interface UpdateListingInput {
   features?: string;
   vibe?: VenueVibeKey;
   showtimes?: string[];
+  seatCount?: number;
   tierPrices?: TierPrices;
   status?: 'live' | 'paused';
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+export function validateSafePosterUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 512) return false;
+  if (trimmed.startsWith('/src/assets/') || trimmed.startsWith('/assets/')) {
+    return !trimmed.includes('..') && !trimmed.includes('//');
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host === '[::1]'
+    ) {
+      return false;
+    }
+    if (/^127\.|^10\.|^192\.168\.|^169\.254\.|^0\./.test(host)) {
+      return false;
+    }
+    const octets = host.split('.');
+    if (octets.length === 4 && octets[0] === '172') {
+      const second = Number(octets[1]);
+      if (second >= 16 && second <= 31) return false;
+    }
+    if (host.includes(':')) {
+      const lowerHex = host.replace(/^\[|\]$/g, '');
+      if (/^(fc|fd|fe80|::1$)/i.test(lowerHex)) return false;
+    }
+    return host.includes('.');
+  } catch {
+    return false;
+  }
 }
 
 function defaultTiersForVenue(venueType: VenueType): TierPrices {
   if (venueType === 'cinema') return { front: 350, mid: 550, vip: 950 };
   if (venueType === 'football') return { front: 750, mid: 1500, vip: 3200 };
+  if (venueType === 'basketball') return { front: 800, mid: 1600, vip: 3600 };
   return { front: 600, mid: 1200, vip: 2500 };
 }
 
 function categoryToVenueType(category: EventCategory): VenueType {
   if (category === 'Movies') return 'cinema';
   if (category === 'Football') return 'football';
+  if (category === 'Basketball') return 'basketball';
   return 'show';
 }
 
 function defaultPosterForCategory(category: EventCategory): string {
   if (category === 'Movies') return '/src/assets/images/hero_eetha_cinema_1796533406131.webp';
   if (category === 'Football') return '/src/assets/images/football_stadium_night_1796533408139.webp';
+  if (category === 'Basketball') return '/src/assets/images/basketball_arena_night_1796548121549.jpg';
   return '/src/assets/images/concert_arena_show_1796533408837.webp';
 }
 
@@ -525,6 +579,7 @@ export class PartnerListingService {
       features: venue.features,
       vibe: venue.vibe,
       showtimes: venue.showtimes,
+      ...(typeof venue.seatCount === 'number' ? { seatCount: venue.seatCount } : {}),
       tierPrices: venue.tierPrices ?? defaultTiersForVenue(ev.venueType),
       status: this.pausedVenueIds.has(venue.id) ? 'paused' : 'live',
       ownerId: meta.ownerId,
@@ -573,10 +628,19 @@ export class PartnerListingService {
 
   public createListing(
     session: PartnerAuthSession,
-    input: CreateListingInput
+    input: CreateListingInput & { posterUrl?: string }
   ): { ok: boolean; status: number; listing?: ManagedListingView; eventId?: string; error?: string } {
-    if (!input || typeof input !== 'object') {
+    if (!isPlainRecord(input)) {
       return { ok: false, status: 400, error: 'Invalid listing payload.' };
+    }
+    if (typeof input.posterUrl === 'string' && input.posterUrl.trim().length > 0) {
+      if (!validateSafePosterUrl(input.posterUrl)) {
+        return {
+          ok: false,
+          status: 400,
+          error: 'Poster URL must be a valid public https:// image URL or local asset path.',
+        };
+      }
     }
 
     const venueName = typeof input.venueName === 'string' ? input.venueName.trim() : '';
@@ -629,6 +693,13 @@ export class PartnerListingService {
       ])
     );
 
+    const rawSeatCount =
+      typeof input.seatCount === 'number' && Number.isFinite(input.seatCount)
+        ? Math.round(input.seatCount)
+        : undefined;
+    const cleanSeatCount =
+      rawSeatCount !== undefined ? Math.max(40, Math.min(400, rawSeatCount)) : undefined;
+
     const venueId = `v_${slugify(venueName)}_${crypto.randomBytes(3).toString('hex')}`;
     const newVenue: VenueLocationOption = {
       id: venueId,
@@ -639,6 +710,7 @@ export class PartnerListingService {
       vibe,
       distanceKmByArea,
       showtimes: cleanShowtimes,
+      ...(cleanSeatCount !== undefined ? { seatCount: cleanSeatCount } : {}),
       tierPrices: tierCheck.clean,
       ownerId: session.partnerId,
       ownerName: session.organizationName,
@@ -660,7 +732,7 @@ export class PartnerListingService {
       );
     } else {
       const category: EventCategory =
-        input.category && ['Movies', 'Football', 'Shows'].includes(input.category)
+        input.category && ['Movies', 'Football', 'Basketball', 'Shows'].includes(input.category)
           ? input.category
           : 'Movies';
       const title = typeof input.title === 'string' ? input.title.trim() : '';
@@ -674,18 +746,21 @@ export class PartnerListingService {
       const minP = Math.min(tierCheck.clean.front, tierCheck.clean.mid, tierCheck.clean.vip);
 
       let matchMeta: EventItem['matchMeta'];
-      if (venueType === 'football') {
+      if (venueType === 'football' || venueType === 'basketball') {
         const parts = title.split(/\s+vs\s+/i);
-        const home = (input.homeTeam || parts[0] || 'Home XI').trim().slice(0, 28);
-        const away = (input.awayTeam || parts[1] || 'Visitors XI').trim().slice(0, 28);
+        const home = (input.homeTeam || parts[0] || 'Home Squad').trim().slice(0, 28);
+        const away = (input.awayTeam || parts[1] || 'Visitors').trim().slice(0, 28);
         matchMeta = {
-          competition: 'PARTNER MATCHDAY · FLOODLIGHT FIXTURE',
+          competition:
+            venueType === 'basketball'
+              ? 'PRO HARDWOOD SERIES · LIVE FIXTURE'
+              : 'PARTNER MATCHDAY · FLOODLIGHT FIXTURE',
           homeTeam: home,
           awayTeam: away,
           homeShort: home.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'HOME',
           awayShort: away.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'AWAY',
           homeColor: '#0284c7',
-          awayColor: '#e11d48',
+          awayColor: venueType === 'basketball' ? '#ea580c' : '#e11d48',
         };
       }
 
@@ -702,7 +777,12 @@ export class PartnerListingService {
         city: areaObj.city,
         dateLabel: 'Live Partner Listing · Dec 2026',
         showtimes: cleanShowtimes,
-        image: defaultPosterForCategory(category),
+        image:
+          typeof input.posterUrl === 'string' &&
+          input.posterUrl.trim().length > 0 &&
+          validateSafePosterUrl(input.posterUrl)
+            ? input.posterUrl.trim()
+            : defaultPosterForCategory(category),
         metaLine:
           typeof input.metaLine === 'string' && input.metaLine.trim().length > 2
             ? input.metaLine.trim().slice(0, 90)
@@ -812,6 +892,13 @@ export class PartnerListingService {
         return { ok: false, status: 400, error: check.error };
       }
       venue.tierPrices = check.clean;
+    }
+    if (typeof updates.seatCount === 'number' && Number.isFinite(updates.seatCount)) {
+      const sc = Math.round(updates.seatCount);
+      if (sc < 40 || sc > 400) {
+        return { ok: false, status: 400, error: 'Seat count must be between 40 and 400.' };
+      }
+      venue.seatCount = sc;
     }
     if (updates.status === 'paused') {
       this.pausedVenueIds.add(venueId);
