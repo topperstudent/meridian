@@ -2,10 +2,13 @@ import { Ticket } from 'lucide-react';
 import type { EventCategory } from '../data/events';
 
 export type CategoryFilter = 'All' | EventCategory;
+export type AppMode = 'catalog' | 'partner';
 
 interface TopNavProps {
+  appMode: AppMode;
   activeCategory: CategoryFilter;
   onSelectCategory: (cat: CategoryFilter) => void;
+  onSelectPartnerMode: () => void;
   bookingCount: number;
   onOpenBookings: () => void;
 }
@@ -22,8 +25,10 @@ const NAV_CATEGORIES: Array<{
 ];
 
 export default function TopNav({
+  appMode,
   activeCategory,
   onSelectCategory,
+  onSelectPartnerMode,
   bookingCount,
   onOpenBookings,
 }: TopNavProps) {
@@ -36,7 +41,7 @@ export default function TopNav({
           onClick={() => onSelectCategory('All')}
           className="flex shrink-0 items-center gap-2.5 text-left whitespace-nowrap rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-rose-600 cursor-pointer"
         >
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-rose-600 via-amber-500 to-blue-600 text-white font-display font-bold text-base shadow-sm">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-950 text-amber-400 font-display font-bold text-base shadow-sm">
             M
           </span>
           <span className="font-display text-lg font-bold tracking-tight text-slate-950">
@@ -44,13 +49,13 @@ export default function TopNav({
           </span>
         </button>
 
-        {/* Zone 2: Clean Single-Line Text Navigation */}
+        {/* Zone 2: 5 Clean Single-Line Text Navigation Links */}
         <nav
-          aria-label="Event categories"
-          className="hidden md:flex items-center gap-7"
+          aria-label="Primary navigation"
+          className="hidden md:flex items-center gap-6"
         >
           {NAV_CATEGORIES.map((item) => {
-            const isActive = activeCategory === item.value;
+            const isActive = appMode === 'catalog' && activeCategory === item.value;
             return (
               <button
                 key={item.value}
@@ -60,7 +65,7 @@ export default function TopNav({
                 className={`relative py-2 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-rose-600 ${
                   isActive
                     ? 'text-slate-950'
-                    : 'text-slate-500 hover:text-slate-900'
+                    : 'text-slate-600 hover:text-slate-950'
                 }`}
               >
                 {item.label}
@@ -73,6 +78,26 @@ export default function TopNav({
               </button>
             );
           })}
+
+          <button
+            type="button"
+            data-testid="nav-partner-studio"
+            onClick={onSelectPartnerMode}
+            aria-pressed={appMode === 'partner'}
+            className={`relative py-2 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-rose-600 ${
+              appMode === 'partner'
+                ? 'text-slate-950'
+                : 'text-slate-600 hover:text-slate-950'
+            }`}
+          >
+            Partner Studio
+            {appMode === 'partner' && (
+              <span
+                aria-hidden="true"
+                className="absolute inset-x-0 -bottom-[1px] h-[2.5px] rounded-full bg-amber-500"
+              />
+            )}
+          </button>
         </nav>
 
         {/* Zone 3: Single Primary Action */}

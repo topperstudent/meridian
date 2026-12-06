@@ -65,7 +65,7 @@ export default function MyBookingsModal({
               <p className="text-sm font-semibold text-slate-800">
                 No tickets booked yet.
               </p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-slate-600">
                 Choose a movie, football match, or live concert to reserve seats in 3D.
               </p>
             </div>

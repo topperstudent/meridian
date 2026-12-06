@@ -249,7 +249,7 @@ export default function SecureCheckoutModal({
               className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 ${
                 step === 'payment'
                   ? 'bg-amber-500 text-slate-950'
-                  : 'bg-white/8 text-slate-400'
+                  : 'bg-white/10 text-slate-200'
               }`}
             >
               <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -328,8 +328,8 @@ export default function SecureCheckoutModal({
                       : 'Send OTP'}
                   </button>
                 </div>
-                <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500">
-                  <Lock className="h-3 w-3 text-emerald-600 shrink-0" aria-hidden="true" />
+                <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-600">
+                  <Lock className="h-3 w-3 text-emerald-700 shrink-0" aria-hidden="true" />
                   <span>
                     Signed single-use OTP session protects seat reservations against double-booking.
                   </span>
@@ -342,7 +342,7 @@ export default function SecureCheckoutModal({
                     <span className="font-semibold text-slate-900">
                       OTP sent to {maskedPhone}
                     </span>
-                    <span className="font-mono text-slate-500 tabular-nums">
+                    <span className="font-mono text-slate-600 tabular-nums">
                       Expires {formatTimer(otpExpirySec)}
                     </span>
                   </div>
@@ -475,7 +475,7 @@ export default function SecureCheckoutModal({
               data-testid="verify-otp-btn"
               disabled={busy || !challengeId || otpInput.length < 6}
               onClick={handleVerifyOtp}
-              className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-rose-600 py-3 text-sm font-bold text-white hover:bg-rose-500 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 active:scale-[0.99] transition-all cursor-pointer"
+              className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-rose-600 py-3 text-sm font-bold text-white hover:bg-rose-500 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-600 active:scale-[0.99] transition-all cursor-pointer"
             >
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
               <span>{busy ? 'Verifying...' : 'Verify OTP & Continue'}</span>

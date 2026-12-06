@@ -1,0 +1,468 @@
+import * as THREE from 'three';
+import type { EventItem, VenueLocationOption } from '../../data/events';
+import type { SeatData } from '../../utils/bookingLogic';
+import { addSeatMeshes } from '../seatGeometries';
+import {
+  createFootballPitchTexture,
+  createGoalNetTexture,
+  createLedBoardTexture,
+  createMatchScoreboardTexture,
+  createStadiumApronTexture,
+} from '../venueTextures';
+import type { BuiltVenueScene } from '../venueBuilders';
+
+function getTurfStripes(vibe: VenueLocationOption['vibe'] | undefined) {
+  if (vibe === 'emerald') return { dark: '#14532d', light: '#166534' };
+  if (vibe === 'crimson') return { dark: '#155e3b', light: '#1a7a4a' };
+  return { dark: '#14532d', light: '#15803d' };
+}
+
+export function buildFootballScene(
+  root: THREE.Group,
+  disposables: Array<{ dispose: () => void }>,
+  standardSeatGeo: THREE.BufferGeometry,
+  event: EventItem,
+  seats: SeatData[],
+  isSoftwareGl: boolean,
+  maxAnisotropy: number,
+  venueChoice?: VenueLocationOption
+): BuiltVenueScene {
+  const match = event.matchMeta ?? {
+    competition: 'CHAMPIONSHIP DERBY',
+    homeTeam: 'Home FC',
+    awayTeam: 'Away FC',
+    homeShort: 'HOME',
+    awayShort: 'AWAY',
+    homeColor: '#0284c7',
+    awayColor: '#991b1b',
+  };
+  const groundName = venueChoice?.name ?? event.venueName;
+  const groundArea = venueChoice?.areaTag ?? event.city;
+  const turfStripes = getTurfStripes(venueChoice?.vibe);
+
+  const hemi = new THREE.HemisphereLight(0x93c5fd, 0x0b1a14, 0.9);
+  root.add(hemi);
+
+  const key = new THREE.DirectionalLight(0xfff7ed, 1.42);
+  key.position.set(22, 38, 24);
+  root.add(key);
+
+  const pitchFill = new THREE.DirectionalLight(0xdbeafe, 0.65);
+  pitchFill.position.set(-20, 32, -18);
+  root.add(pitchFill);
+
+  const apronTex = createStadiumApronTexture(
+    maxAnisotropy,
+    venueChoice?.vibe === 'crimson'
+      ? 'rgba(244, 63, 94, 0.16)'
+      : 'rgba(56, 189, 248, 0.14)'
+  );
+  disposables.push(apronTex);
+  const apronMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: apronTex,
+    roughness: 0.86,
+    metalness: 0.1,
+  });
+  const apron = new THREE.Mesh(new THREE.PlaneGeometry(96, 84), apronMat);
+  apron.rotation.x = -Math.PI / 2;
+  root.add(apron);
+
+  const pitchTex = createFootballPitchTexture(
+    maxAnisotropy,
+    turfStripes.dark,
+    turfStripes.light
+  );
+  disposables.push(pitchTex);
+  const pitch = new THREE.Mesh(
+    new THREE.PlaneGeometry(37, 25),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: pitchTex,
+      roughness: 0.82,
+      metalness: 0.04,
+    })
+  );
+  pitch.rotation.x = -Math.PI / 2;
+  pitch.position.y = 0.04;
+  root.add(pitch);
+
+  const postMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.22,
+    metalness: 0.65,
+  });
+  const netTex = createGoalNetTexture(maxAnisotropy);
+  disposables.push(netTex);
+  const netMat = new THREE.MeshBasicMaterial({
+    map: netTex,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+
+  [-1, 1].forEach((signX) => {
+    const gx = signX * 16.55;
+    const goalW = 4.6;
+    const goalH = 1.65;
+    const goalD = 1.35;
+
+    const leftPost = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.07, 0.07, goalH, 10),
+      postMat
+    );
+    leftPost.position.set(gx, goalH / 2 + 0.04, -goalW / 2);
+    root.add(leftPost);
+
+    const rightPost = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.07, 0.07, goalH, 10),
+      postMat
+    );
+    rightPost.position.set(gx, goalH / 2 + 0.04, goalW / 2);
+    root.add(rightPost);
+
+    const crossbar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.07, 0.07, goalW + 0.14, 10),
+      postMat
+    );
+    crossbar.rotation.x = Math.PI / 2;
+    crossbar.position.set(gx, goalH + 0.04, 0);
+    root.add(crossbar);
+
+    const backNet = new THREE.Mesh(new THREE.PlaneGeometry(goalW, goalH), netMat);
+    backNet.rotation.y = Math.PI / 2;
+    backNet.position.set(gx + signX * goalD, goalH / 2 + 0.04, 0);
+    root.add(backNet);
+
+    const topNet = new THREE.Mesh(new THREE.PlaneGeometry(goalD, goalW), netMat);
+    topNet.rotation.x = Math.PI / 2;
+    topNet.position.set(gx + signX * (goalD / 2), goalH + 0.04, 0);
+    root.add(topNet);
+
+    [-goalW / 2, goalW / 2].forEach((szNet) => {
+      const sideNet = new THREE.Mesh(
+        new THREE.PlaneGeometry(goalD, goalH),
+        netMat
+      );
+      sideNet.position.set(gx + signX * (goalD / 2), goalH / 2 + 0.04, szNet);
+      root.add(sideNet);
+    });
+  });
+
+  const flagMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.35,
+    side: THREE.DoubleSide,
+  });
+  [
+    [-16.55, -10.9],
+    [16.55, -10.9],
+    [-16.55, 10.9],
+    [16.55, 10.9],
+  ].forEach(([fx, fz]) => {
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.03, 0.03, 0.9, 8),
+      postMat
+    );
+    pole.position.set(fx, 0.49, fz);
+    root.add(pole);
+
+    const pennant = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.2), flagMat);
+    pennant.position.set(fx + 0.16, 0.82, fz);
+    root.add(pennant);
+  });
+
+  const camTripodMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    metalness: 0.7,
+    roughness: 0.3,
+  });
+  [
+    [-18.2, -11.6],
+    [18.2, 11.6],
+  ].forEach(([cx, cz]) => {
+    const stand = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.22, 1.1, 6),
+      camTripodMat
+    );
+    stand.position.set(cx, 0.55, cz);
+    root.add(stand);
+
+    const camBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 0.28, 0.32),
+      camTripodMat
+    );
+    camBody.position.set(cx, 1.18, cz);
+    camBody.lookAt(0, 0.5, 0);
+    root.add(camBody);
+  });
+
+  const dugoutMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.35,
+    metalness: 0.6,
+  });
+  const homeDugoutMat = new THREE.MeshStandardMaterial({
+    color: match.homeColor,
+    emissive: match.homeColor,
+    emissiveIntensity: 0.25,
+    roughness: 0.35,
+  });
+  const awayDugoutMat = new THREE.MeshStandardMaterial({
+    color: match.awayColor,
+    emissive: match.awayColor,
+    emissiveIntensity: 0.25,
+    roughness: 0.35,
+  });
+
+  [-6.5, 6.5].forEach((dx, idx) => {
+    const bench = new THREE.Mesh(
+      new THREE.BoxGeometry(4.4, 0.92, 1.05),
+      dugoutMat
+    );
+    bench.position.set(dx, 0.46, -11.95);
+    root.add(bench);
+
+    const canopyRoof = new THREE.Mesh(
+      new THREE.BoxGeometry(4.5, 0.12, 1.2),
+      idx === 0 ? homeDugoutMat : awayDugoutMat
+    );
+    canopyRoof.position.set(dx, 1.0, -11.95);
+    root.add(canopyRoof);
+  });
+
+  const ledBanner = `${match.homeTeam.toUpperCase()}  vs  ${match.awayTeam.toUpperCase()}  ·  ${groundName.toUpperCase()}`;
+  const ledTex = createLedBoardTexture(
+    maxAnisotropy,
+    ledBanner,
+    match.homeColor,
+    match.awayColor
+  );
+  disposables.push(ledTex);
+  const adMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: ledTex,
+    emissive: 0xffffff,
+    emissiveMap: ledTex,
+    emissiveIntensity: 0.72,
+    roughness: 0.28,
+  });
+  [-12.8, 12.8].forEach((zAd) => {
+    const board = new THREE.Mesh(new THREE.BoxGeometry(32, 0.72, 0.18), adMat);
+    board.position.set(0, 0.38, zAd);
+    root.add(board);
+  });
+  [-19.2, 19.2].forEach((xAd) => {
+    const board = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.72, 22), adMat);
+    board.position.set(xAd, 0.38, 0);
+    root.add(board);
+  });
+
+  const towerMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    metalness: 0.8,
+    roughness: 0.3,
+  });
+  const floodLampMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: 0xe0f2fe,
+    emissiveIntensity: 2.3,
+  });
+  const floodConeMat = new THREE.MeshBasicMaterial({
+    color: 0xdbeafe,
+    transparent: true,
+    opacity: 0.032,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  [
+    [-26, -21],
+    [26, -21],
+    [-26, 21],
+    [26, 21],
+  ].forEach(([tx, tz]) => {
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.55, 18, 10),
+      towerMat
+    );
+    pole.position.set(tx, 9.0, tz);
+    root.add(pole);
+
+    const head = new THREE.Mesh(
+      new THREE.BoxGeometry(3.2, 1.7, 0.55),
+      floodLampMat
+    );
+    head.position.set(tx, 17.6, tz);
+    head.lookAt(0, 0, 0);
+    root.add(head);
+
+    const cone = new THREE.Mesh(
+      new THREE.ConeGeometry(7.8, 24, 16, 1, true),
+      floodConeMat
+    );
+    cone.position.set(tx * 0.56, 10.2, tz * 0.56);
+    cone.lookAt(0, 0.2, 0);
+    cone.rotateX(Math.PI / 2);
+    root.add(cone);
+  });
+
+  const scoreboardTex = createMatchScoreboardTexture(maxAnisotropy, {
+    competition: match.competition,
+    homeShort: match.homeShort,
+    awayShort: match.awayShort,
+    homeColor: match.homeColor,
+    awayColor: match.awayColor,
+    kickoff: event.showtimes[0] ?? '19:30',
+    groundLine: `${groundName.toUpperCase()} · ${groundArea.toUpperCase()}`,
+  });
+  disposables.push(scoreboardTex);
+
+  [-4.6, 4.6].forEach((sxLeg) => {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.42, 4.6, 0.42), towerMat);
+    leg.position.set(sxLeg, 9.8, -27.3);
+    root.add(leg);
+  });
+  const jumbotronHousing = new THREE.Mesh(
+    new THREE.BoxGeometry(12.2, 6.1, 0.65),
+    new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      metalness: 0.75,
+      roughness: 0.3,
+    })
+  );
+  jumbotronHousing.position.set(0, 12.3, -27.3);
+  root.add(jumbotronHousing);
+
+  const jumbotronScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(11.4, 5.5),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: scoreboardTex,
+      emissive: 0xffffff,
+      emissiveMap: scoreboardTex,
+      emissiveIntensity: 0.92,
+      roughness: 0.28,
+    })
+  );
+  jumbotronScreen.position.set(0, 12.3, -26.96);
+  root.add(jumbotronScreen);
+
+  const standMat = new THREE.MeshStandardMaterial({
+    color: 0x131b2b,
+    roughness: 0.8,
+    metalness: 0.18,
+  });
+  const standTrimMat = new THREE.MeshStandardMaterial({
+    color: venueChoice?.vibe === 'crimson' ? 0xf59e0b : 0x22c55e,
+    emissive: venueChoice?.vibe === 'crimson' ? 0xd97706 : 0x16a34a,
+    emissiveIntensity: 0.45,
+    roughness: 0.3,
+  });
+
+  const touchSteps = [
+    { distZ: 14.5, y: 0.75, depth: 2.2 },
+    { distZ: 17.0, y: 1.9, depth: 2.3 },
+    { distZ: 19.2, y: 2.95, depth: 2.3 },
+    { distZ: 22.8, y: 5.2, depth: 2.4 },
+    { distZ: 25.2, y: 6.45, depth: 2.5 },
+  ];
+
+  [-1, 1].forEach((sz) => {
+    for (const step of touchSteps) {
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(32.5, step.y, step.depth),
+        standMat
+      );
+      mesh.position.set(0, step.y / 2, sz * step.distZ);
+      root.add(mesh);
+    }
+
+    const concourseWall = new THREE.Mesh(
+      new THREE.BoxGeometry(33.4, 8.8, 0.7),
+      standMat
+    );
+    concourseWall.position.set(0, 4.4, sz * 26.8);
+    root.add(concourseWall);
+
+    const canopy = new THREE.Mesh(
+      new THREE.BoxGeometry(33.4, 0.35, 2.2),
+      new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        metalness: 0.7,
+        roughness: 0.3,
+      })
+    );
+    canopy.position.set(0, 9.0, sz * 27.6);
+    root.add(canopy);
+
+    const trim = new THREE.Mesh(
+      new THREE.BoxGeometry(32.5, 0.14, 0.14),
+      standTrimMat
+    );
+    trim.position.set(0, 0.78, sz * 13.35);
+    root.add(trim);
+  });
+
+  const goalSteps = [
+    { distX: 21.6, y: 1.9, depth: 2.3 },
+    { distX: 23.8, y: 2.95, depth: 2.3 },
+    { distX: 27.4, y: 5.2, depth: 2.4 },
+    { distX: 29.8, y: 6.45, depth: 2.5 },
+  ];
+
+  [-1, 1].forEach((sx) => {
+    for (const step of goalSteps) {
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(step.depth, step.y, 23.8),
+        standMat
+      );
+      mesh.position.set(sx * step.distX, step.y / 2, 0);
+      root.add(mesh);
+    }
+
+    const endWall = new THREE.Mesh(
+      new THREE.BoxGeometry(0.7, 8.4, 24.6),
+      standMat
+    );
+    endWall.position.set(sx * 31.4, 4.2, 0);
+    root.add(endWall);
+
+    const goalTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.14, 23.8),
+      standTrimMat
+    );
+    goalTrim.position.set(sx * 20.4, 1.92, 0);
+    root.add(goalTrim);
+  });
+
+  const { seatMeshes, seatsById } = addSeatMeshes(
+    root,
+    seats,
+    standardSeatGeo,
+    null,
+    isSoftwareGl
+  );
+
+  return {
+    root,
+    seatMeshes,
+    seatsById,
+    presets: {
+      overview: {
+        position: new THREE.Vector3(28, 28, 34),
+        target: new THREE.Vector3(0, 1.2, 0),
+      },
+      front: {
+        position: new THREE.Vector3(0, 5.4, 15.5),
+        target: new THREE.Vector3(0, 0.5, -2),
+      },
+    },
+    dispose: () => {
+      disposables.forEach((d) => d.dispose());
+    },
+  };
+}

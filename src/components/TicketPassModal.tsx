@@ -115,10 +115,17 @@ function downloadTicketPng(booking: ConfirmedBooking, qrGrid: boolean[][]) {
 }
 
 export default function TicketPassModal({ booking, onClose }: TicketPassModalProps) {
-  const event = useMemo(
-    () => EVENTS.find((e) => e.id === booking.eventId),
-    [booking.eventId]
-  );
+  const eventImage = useMemo(() => {
+    const found = EVENTS.find((e) => e.id === booking.eventId);
+    if (found) return found.image;
+    if (booking.venueType === 'cinema') {
+      return '/src/assets/images/hero_eetha_cinema_1796533406131.webp';
+    }
+    if (booking.venueType === 'football') {
+      return '/src/assets/images/football_stadium_night_1796533408139.webp';
+    }
+    return '/src/assets/images/concert_arena_show_1796533408837.webp';
+  }, [booking.eventId, booking.venueType]);
 
   const qrGrid = useMemo(
     () =>
@@ -168,14 +175,12 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
         {/* Ticket Body */}
         <div className="px-6 py-5">
           <div className="flex items-center gap-3.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
-            {event && (
-              <img
-                src={event.image}
-                alt={booking.eventTitle}
-                referrerPolicy="no-referrer"
-                className="h-16 w-20 shrink-0 rounded-lg object-cover"
-              />
-            )}
+            <img
+              src={eventImage}
+              alt={booking.eventTitle}
+              referrerPolicy="no-referrer"
+              className="h-16 w-20 shrink-0 rounded-lg object-cover"
+            />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-rose-600">
                 <Ticket className="h-3 w-3" aria-hidden="true" />
@@ -222,7 +227,7 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0 flex-1 space-y-3">
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
                   Reserved Seats ({booking.seats.length})
                 </p>
                 <p

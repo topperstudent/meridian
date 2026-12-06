@@ -173,7 +173,7 @@ export default function VenuePickerModal({
 
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600">
                       <span className="inline-flex items-center gap-1">
-                        <MapPin className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                        <MapPin className="h-3 w-3 text-slate-500" aria-hidden="true" />
                         {venue.areaTag}
                       </span>
                       <span aria-hidden="true">·</span>

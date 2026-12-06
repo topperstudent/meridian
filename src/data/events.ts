@@ -11,6 +11,12 @@ export interface AreaOption {
   shortLabel: string;
 }
 
+export interface TierPrices {
+  front: number;
+  mid: number;
+  vip: number;
+}
+
 export interface VenueLocationOption {
   id: string;
   name: string;
@@ -21,6 +27,9 @@ export interface VenueLocationOption {
   distanceKmByArea: Record<string, number>;
   showtimes: string[];
   accentHex?: string;
+  tierPrices?: TierPrices;
+  ownerId?: string;
+  ownerName?: string;
 }
 
 export interface FootballMatchMeta {
@@ -47,6 +56,8 @@ export interface EventItem {
   metaLine: string;
   startingPrice: number;
   featured?: boolean;
+  ownerId?: string;
+  ownerName?: string;
   screenTheme?: {
     primary: string;
     secondary: string;
@@ -223,7 +234,7 @@ export const EVENTS: EventItem[] = [
     city: 'Mumbai',
     dateLabel: 'Now Showing · Dec 2026',
     showtimes: ['16:30', '19:45', '22:30'],
-    image: '/src/assets/images/hero_eetha_cinema_1796533406131.jpg',
+    image: '/src/assets/images/hero_eetha_cinema_1796533406131.webp',
     metaLine: 'Musical Drama · Hindi · 2h 28m · Dolby Atmos',
     startingPrice: 350,
     featured: true,
@@ -244,7 +255,7 @@ export const EVENTS: EventItem[] = [
     city: 'Mumbai',
     dateLabel: 'Special Screening · Dec 2026',
     showtimes: ['15:00', '18:30', '21:45'],
-    image: '/src/assets/images/movie_stree_mystery_1796533407080.jpg',
+    image: '/src/assets/images/movie_stree_mystery_1796533407080.webp',
     metaLine: 'Horror Comedy · Hindi · 2h 29m · 4K Laser',
     startingPrice: 350,
     screenTheme: {
@@ -264,7 +275,7 @@ export const EVENTS: EventItem[] = [
     city: 'Mumbai',
     dateLabel: 'Today · Dec 2026',
     showtimes: ['17:15', '20:30'],
-    image: '/src/assets/images/movie_orbital_scifi_1796533407781.jpg',
+    image: '/src/assets/images/movie_orbital_scifi_1796533407781.webp',
     metaLine: 'Sci-Fi Adventure · English · 2h 41m · IMAX 3D',
     startingPrice: 350,
     screenTheme: {
@@ -284,7 +295,7 @@ export const EVENTS: EventItem[] = [
     city: 'Mumbai',
     dateLabel: 'Sat, 12 Dec · Floodlight Match',
     showtimes: ['19:30 Kick-off'],
-    image: '/src/assets/images/football_stadium_night_1796533408139.jpg',
+    image: '/src/assets/images/football_stadium_night_1796533408139.webp',
     metaLine: 'Indian Super League · 90 Mins · Natural Hybrid Pitch',
     startingPrice: 750,
     matchMeta: {
@@ -339,7 +350,7 @@ export const EVENTS: EventItem[] = [
     city: 'Bengaluru',
     dateLabel: 'Sun, 13 Dec · Rivalry Night',
     showtimes: ['20:00 Kick-off'],
-    image: '/src/assets/images/football_stadium_night_1796533408139.jpg',
+    image: '/src/assets/images/football_stadium_night_1796533408139.webp',
     metaLine: 'Southern Derby · 90 Mins · West Block & Pitch VIP',
     startingPrice: 750,
     matchMeta: {
@@ -394,7 +405,7 @@ export const EVENTS: EventItem[] = [
     city: 'Mumbai',
     dateLabel: 'Sun, 13 Dec · Live Tour',
     showtimes: ['20:00 Doors'],
-    image: '/src/assets/images/concert_arena_show_1796533408837.jpg',
+    image: '/src/assets/images/concert_arena_show_1796533408837.webp',
     metaLine: 'Live Concert · 2h 30m · VIP Floor & Bowl',
     startingPrice: 600,
     venues: [

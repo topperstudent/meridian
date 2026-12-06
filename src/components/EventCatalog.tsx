@@ -28,6 +28,7 @@ interface EventCatalogProps {
   areaId: string;
   onChangeArea: (areaId: string) => void;
   onOpenVenuePicker: (event: EventItem) => void;
+  onOpenPartnerStudio: () => void;
 }
 
 const MOBILE_FILTERS: Array<{
@@ -80,10 +81,16 @@ function EventPoster({
   src,
   alt,
   aspectClass,
+  priority = false,
+  width,
+  height,
 }: {
   src: string;
   alt: string;
   aspectClass: string;
+  priority?: boolean;
+  width: number;
+  height: number;
 }) {
   const [failed, setFailed] = useState(false);
 
@@ -92,7 +99,7 @@ function EventPoster({
       <div
         className={`${aspectClass} w-full bg-gradient-to-br from-slate-900 via-slate-800 to-rose-950 flex items-center justify-center`}
       >
-        <Film className="h-10 w-10 text-slate-400" aria-hidden="true" />
+        <Film className="h-10 w-10 text-slate-300" aria-hidden="true" />
       </div>
     );
   }
@@ -101,6 +108,11 @@ function EventPoster({
     <img
       src={src}
       alt={alt}
+      width={width}
+      height={height}
+      loading={priority ? 'eager' : 'lazy'}
+      decoding={priority ? 'sync' : 'async'}
+      fetchPriority={priority ? 'high' : 'auto'}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={`${aspectClass} w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]`}
@@ -115,6 +127,7 @@ export default function EventCatalog({
   areaId,
   onChangeArea,
   onOpenVenuePicker,
+  onOpenPartnerStudio,
 }: EventCatalogProps) {
   const areaOption = useMemo(() => getAreaOption(areaId), [areaId]);
 
@@ -168,11 +181,18 @@ export default function EventCatalog({
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={onOpenPartnerStudio}
+              className="min-h-[44px] shrink-0 rounded-xl border border-amber-500/40 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900 whitespace-nowrap cursor-pointer"
+            >
+              Partner Studio
+            </button>
           </div>
 
           {/* Neighborhood / City Area Bar */}
           <div className="flex items-center gap-2 overflow-x-auto rounded-2xl border border-slate-200/90 bg-white px-3 py-2 shadow-xs sm:px-4">
-            <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-slate-500">
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-slate-700">
               <Navigation className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
               <span>Your Area:</span>
             </span>
@@ -213,6 +233,9 @@ export default function EventCatalog({
                   src={featuredEvent.image}
                   alt={`${featuredEvent.title} feature artwork`}
                   aspectClass="aspect-[16/9] lg:h-full lg:aspect-auto"
+                  priority
+                  width={1120}
+                  height={625}
                 />
                 <div
                   aria-hidden="true"
@@ -225,18 +248,19 @@ export default function EventCatalog({
                   <div className="flex items-center gap-2 text-xs font-semibold tracking-wide text-amber-300">
                     <Film className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
                     <span>
-                      Featured Premiere · {featuredEvent.venues.length} Nearby Theaters
+                      Featured Premiere · {featuredEvent.venues.length}{' '}
+                      {featuredEvent.venues.length === 1 ? 'Nearby Theater' : 'Nearby Theaters'}
                     </span>
                   </div>
 
                   <h1 className="mt-2.5 font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
                     {featuredEvent.title}
                   </h1>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-300">
+                  <p className="mt-2 text-sm leading-relaxed text-slate-200">
                     {featuredEvent.subtitle}
                   </p>
 
-                  <div className="mt-5 space-y-2 text-xs font-medium text-slate-300">
+                  <div className="mt-5 space-y-2 text-xs font-medium text-slate-200">
                     {featuredNearest && (
                       <div className="flex items-center gap-2 text-slate-100">
                         <MapPin
@@ -250,16 +274,16 @@ export default function EventCatalog({
                         </span>
                       </div>
                     )}
-                    <div className="flex items-center gap-2 text-slate-400">
-                      <Calendar className="h-3.5 w-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                    <div className="flex items-center gap-2 text-slate-300">
+                      <Calendar className="h-3.5 w-3.5 text-slate-300 shrink-0" aria-hidden="true" />
                       <span>{featuredEvent.metaLine}</span>
                     </div>
                   </div>
                 </div>
 
-                <div className="mt-7 flex flex-wrap items-center justify-between gap-4 border-t border-white/12 pt-5">
+                <div className="mt-7 flex flex-wrap items-center justify-between gap-4 border-t border-white/15 pt-5">
                   <div>
-                    <span className="block text-xs text-slate-400">Tickets from</span>
+                    <span className="block text-xs text-slate-300">Tickets from</span>
                     <span className="font-mono text-xl font-bold text-white tabular-nums">
                       {formatINR(featuredEvent.startingPrice)}
                     </span>
@@ -269,7 +293,7 @@ export default function EventCatalog({
                     type="button"
                     data-testid={`select-event-${featuredEvent.id}`}
                     onClick={() => onOpenVenuePicker(featuredEvent)}
-                    className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-gradient-to-r from-rose-600 to-amber-500 px-5 py-3 text-sm font-bold text-white whitespace-nowrap shadow-md hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                    className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-rose-600 px-5 py-3 text-sm font-bold text-white whitespace-nowrap shadow-md hover:bg-rose-500 active:scale-[0.99] transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
                   >
                     <span>Find Nearby Theaters</span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -296,7 +320,7 @@ export default function EventCatalog({
                 Choose a theater, match ground, or live arena nearby to explore its 3D interior &amp; human-eye seat view.
               </p>
             </div>
-            <span className="font-mono text-xs font-medium text-slate-500 tabular-nums">
+            <span className="font-mono text-xs font-semibold text-slate-700 tabular-nums">
               {gridEvents.length} {gridEvents.length === 1 ? 'listing' : 'listings'}
             </span>
           </div>
@@ -311,6 +335,13 @@ export default function EventCatalog({
                   : event.venueType === 'football'
                   ? 'Match Grounds'
                   : 'Arena Venues';
+              const nounSingular =
+                event.venueType === 'cinema'
+                  ? 'theater'
+                  : event.venueType === 'football'
+                  ? 'ground'
+                  : 'arena';
+              const nounPlural = `${nounSingular}s`;
 
               return (
                 <article
@@ -324,22 +355,20 @@ export default function EventCatalog({
                       src={event.image}
                       alt={`${event.title} poster`}
                       aspectClass="aspect-[4/3]"
+                      width={760}
+                      height={568}
                     />
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent"
+                      className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/25 to-transparent"
                     />
                     <div className="absolute bottom-3 left-4 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-white">
                       <CategoryIcon category={event.category} />
                       <span>{event.category}</span>
-                      <span aria-hidden="true" className="text-slate-400">·</span>
-                      <span className="text-slate-200 font-medium">
+                      <span aria-hidden="true" className="text-slate-300">·</span>
+                      <span className="text-slate-100 font-medium">
                         {event.venues.length}{' '}
-                        {event.venueType === 'cinema'
-                          ? 'theaters'
-                          : event.venueType === 'football'
-                          ? 'grounds'
-                          : 'arenas'}
+                        {event.venues.length === 1 ? nounSingular : nounPlural}
                       </span>
                     </div>
                   </div>
@@ -349,7 +378,7 @@ export default function EventCatalog({
                       <h3 className="font-display text-xl font-bold tracking-tight text-slate-950">
                         {event.title}
                       </h3>
-                      <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                      <p className="mt-1.5 text-sm leading-relaxed text-slate-700">
                         {event.subtitle}
                       </p>
 
@@ -370,14 +399,14 @@ export default function EventCatalog({
                         </div>
                       )}
 
-                      <p className="mt-1.5 text-xs text-slate-500">
+                      <p className="mt-1.5 text-xs text-slate-600">
                         {event.dateLabel} · {event.metaLine}
                       </p>
                     </div>
 
                     <div className="mt-6 flex items-center justify-between gap-3 border-t border-slate-100 pt-4">
                       <div>
-                        <span className="block text-[11px] font-medium text-slate-500">
+                        <span className="block text-[11px] font-medium text-slate-600">
                           From
                         </span>
                         <span className="font-mono text-lg font-bold text-slate-950 tabular-nums">

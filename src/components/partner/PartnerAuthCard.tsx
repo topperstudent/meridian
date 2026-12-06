@@ -1,0 +1,268 @@
+import { useState, type FormEvent } from 'react';
+import { Lock, ShieldCheck, UserPlus } from 'lucide-react';
+import type { PartnerSession } from '../PartnerStudio';
+
+interface PartnerAuthCardProps {
+  needsFirstRunClaim: boolean | null;
+  onClaimedFirstRunAdmin: () => void;
+  onAuthenticated: (token: string, session: PartnerSession) => void;
+}
+
+const INPUT_CLASS =
+  'mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 px-3.5 text-sm text-slate-950 focus:border-slate-950 focus:outline-none';
+
+function getAuthEndpoint(authTab: 'register' | 'login' | 'admin', needsClaim: boolean | null): string {
+  if (authTab === 'register') return '/api/partner/register';
+  if (authTab === 'login') return '/api/partner/login';
+  return needsClaim ? '/api/admin/auth/claim' : '/api/admin/auth/login';
+}
+
+export default function PartnerAuthCard({
+  needsFirstRunClaim,
+  onClaimedFirstRunAdmin,
+  onAuthenticated,
+}: PartnerAuthCardProps) {
+  const [authTab, setAuthTab] = useState<'register' | 'login' | 'admin'>('register');
+  const [orgName, setOrgName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [adminPasscode, setAdminPasscode] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const switchTab = (nextTab: 'register' | 'login' | 'admin') => {
+    setAuthTab(nextTab);
+    setAuthError(null);
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthBusy(true);
+
+    try {
+      const endpoint = getAuthEndpoint(authTab, needsFirstRunClaim);
+      const body =
+        authTab === 'register'
+          ? { organizationName: orgName, email, password }
+          : authTab === 'login'
+          ? { email, password }
+          : { passcode: adminPasscode };
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok || !data.token || !data.session) {
+        setAuthError(data.error || 'Authentication failed.');
+        return;
+      }
+      if (authTab === 'admin' && needsFirstRunClaim) {
+        onClaimedFirstRunAdmin();
+      }
+      onAuthenticated(data.token, data.session);
+      setPassword('');
+      setAdminPasscode('');
+    } catch {
+      setAuthError('Network error during sign-in.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const heading =
+    authTab === 'register'
+      ? 'Register Your Theater or Venue'
+      : authTab === 'login'
+      ? 'Partner Console Sign In'
+      : needsFirstRunClaim
+      ? 'First-Run Admin Passcode Setup'
+      : 'Platform Admin Sign In';
+
+  const subtitle =
+    authTab === 'register'
+      ? 'Create an organizer account to list your screens, football grounds, and custom ticket tiers.'
+      : authTab === 'login'
+      ? 'Access your existing venue listings and update showtimes or ticket pricing.'
+      : needsFirstRunClaim
+      ? 'Set the initial master admin passcode to claim full catalog moderation.'
+      : 'Enter your master admin passcode to manage all partner venues across Meridian.';
+
+  const submitBtnTestId =
+    authTab === 'admin'
+      ? needsFirstRunClaim
+        ? 'admin-claim-btn'
+        : 'admin-login-btn'
+      : 'partner-auth-submit-btn';
+
+  const submitLabel = authBusy
+    ? 'Signing in...'
+    : authTab === 'register'
+    ? 'Create Partner Account'
+    : authTab === 'login'
+    ? 'Sign In to Partner Studio'
+    : needsFirstRunClaim
+    ? 'Claim Admin Console'
+    : 'Unlock Admin Console';
+
+  return (
+    <div className="mx-auto max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-lg">
+      <div className="border-b border-slate-200 bg-slate-50 px-6 py-4">
+        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-200/70 p-1">
+          <button
+            type="button"
+            data-testid="tab-partner-register"
+            onClick={() => switchTab('register')}
+            className={`min-h-[38px] rounded-lg px-2 py-1.5 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+              authTab === 'register'
+                ? 'bg-white text-slate-950 shadow-xs'
+                : 'text-slate-700 hover:text-slate-950'
+            }`}
+          >
+            Partner Sign Up
+          </button>
+          <button
+            type="button"
+            data-testid="tab-partner-login"
+            onClick={() => switchTab('login')}
+            className={`min-h-[38px] rounded-lg px-2 py-1.5 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+              authTab === 'login'
+                ? 'bg-white text-slate-950 shadow-xs'
+                : 'text-slate-700 hover:text-slate-950'
+            }`}
+          >
+            Partner Sign In
+          </button>
+          <button
+            type="button"
+            data-testid="tab-admin-auth"
+            onClick={() => switchTab('admin')}
+            className={`min-h-[38px] rounded-lg px-2 py-1.5 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+              authTab === 'admin'
+                ? 'bg-slate-950 text-white shadow-xs'
+                : 'text-slate-700 hover:text-slate-950'
+            }`}
+          >
+            Admin Access
+          </button>
+        </div>
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-4 px-6 py-6">
+        <div>
+          <h2 className="font-display text-xl font-bold text-slate-950">{heading}</h2>
+          <p className="mt-1 text-xs text-slate-600">{subtitle}</p>
+        </div>
+
+        {authError && (
+          <div
+            role="alert"
+            data-testid="partner-auth-error"
+            className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
+          >
+            {authError}
+          </div>
+        )}
+
+        {authTab === 'register' && (
+          <div>
+            <label htmlFor="partner-org" className="block text-xs font-semibold text-slate-800">
+              Theater / Organization Name
+            </label>
+            <input
+              id="partner-org"
+              data-testid="partner-org-input"
+              type="text"
+              required
+              placeholder="e.g. Regal IMAX Cinemas"
+              value={orgName}
+              onChange={(e) => setOrgName(e.target.value)}
+              className={INPUT_CLASS}
+            />
+          </div>
+        )}
+
+        {(authTab === 'register' || authTab === 'login') && (
+          <>
+            <div>
+              <label htmlFor="partner-email" className="block text-xs font-semibold text-slate-800">
+                Work Email
+              </label>
+              <input
+                id="partner-email"
+                data-testid="partner-email-input"
+                type="email"
+                required
+                placeholder="bookings@regalcinemas.in"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className={INPUT_CLASS}
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="partner-password"
+                className="block text-xs font-semibold text-slate-800"
+              >
+                Password (min 6 characters)
+              </label>
+              <input
+                id="partner-password"
+                data-testid="partner-password-input"
+                type="password"
+                required
+                minLength={6}
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className={INPUT_CLASS}
+              />
+            </div>
+          </>
+        )}
+
+        {authTab === 'admin' && (
+          <div>
+            <label htmlFor="admin-passcode" className="block text-xs font-semibold text-slate-800">
+              {needsFirstRunClaim ? 'Choose Master Admin Passcode' : 'Master Admin Passcode'}
+            </label>
+            <input
+              id="admin-passcode"
+              data-testid={needsFirstRunClaim ? 'admin-claim-input' : 'admin-login-input'}
+              type="password"
+              required
+              minLength={6}
+              placeholder="Enter admin passcode (min 6 chars)"
+              value={adminPasscode}
+              onChange={(e) => setAdminPasscode(e.target.value)}
+              className={INPUT_CLASS}
+            />
+          </div>
+        )}
+
+        <button
+          type="submit"
+          data-testid={submitBtnTestId}
+          disabled={authBusy}
+          className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-rose-600 px-5 py-3 text-sm font-bold text-white hover:bg-rose-500 disabled:bg-slate-300 transition-colors cursor-pointer"
+        >
+          {authTab === 'register' ? (
+            <UserPlus className="h-4 w-4" aria-hidden="true" />
+          ) : (
+            <Lock className="h-4 w-4" aria-hidden="true" />
+          )}
+          <span>{submitLabel}</span>
+        </button>
+
+        <p className="flex items-center gap-1.5 text-[11px] text-slate-600">
+          <ShieldCheck className="h-3.5 w-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
+          <span>
+            Credentials are salted &amp; hashed server-side; session tokens stay strictly in memory.
+          </span>
+        </p>
+      </form>
+    </div>
+  );
+}

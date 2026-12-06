@@ -114,6 +114,7 @@ export interface SecurityStoreOptions {
   maxSendsPerWindow?: number;
   resendCooldownMs?: number;
   nowFn?: () => number;
+  getEvents?: () => EventItem[];
 }
 
 export class BookingSecurityService {
@@ -125,6 +126,7 @@ export class BookingSecurityService {
   private readonly maxSendsPerWindow: number;
   private readonly resendCooldownMs: number;
   private readonly nowFn: () => number;
+  private readonly getEventsFn: () => EventItem[];
 
   private readonly challenges = new Map<string, OtpChallengeRecord>();
   private readonly sendRateBuckets = new Map<string, number[]>();
@@ -146,6 +148,7 @@ export class BookingSecurityService {
     this.maxSendsPerWindow = options.maxSendsPerWindow ?? 10;
     this.resendCooldownMs = options.resendCooldownMs ?? 12 * 1000;
     this.nowFn = options.nowFn ?? (() => Date.now());
+    this.getEventsFn = options.getEvents ?? (() => EVENTS);
   }
 
   private hashValue(value: string): string {
@@ -391,7 +394,7 @@ export class BookingSecurityService {
       return { ok: false, status: 401, error: tokenCheck.error ?? 'OTP verification required.' };
     }
 
-    const event: EventItem | undefined = EVENTS.find((e) => e.id === payload.eventId);
+    const event: EventItem | undefined = this.getEventsFn().find((e) => e.id === payload.eventId);
     if (!event) {
       return { ok: false, status: 404, error: 'Selected event not found.' };
     }
@@ -428,7 +431,12 @@ export class BookingSecurityService {
 
     const slotKey = `${event.id}::${venue.id}::${payload.showtime}`;
     const serverBookedSet = this.bookedSeatsBySlot.get(slotKey) ?? new Set<string>();
-    const authoritativeSeats = generateVenueSeats(event.venueType, slotKey, serverBookedSet);
+    const authoritativeSeats = generateVenueSeats(
+      event.venueType,
+      slotKey,
+      serverBookedSet,
+      venue.tierPrices
+    );
     const byId = new Map<string, SeatData>(authoritativeSeats.map((s) => [s.id, s]));
 
     const reservedSeats: SeatData[] = [];

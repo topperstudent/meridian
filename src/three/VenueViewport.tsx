@@ -444,7 +444,12 @@ export default function VenueViewport({
     };
   }, []);
 
-  // Build / rebuild 3D venue architecture when event changes
+  const latestSeatsRef = useRef(seats);
+  latestSeatsRef.current = seats;
+  const latestVenueChoiceRef = useRef(venueChoice);
+  latestVenueChoiceRef.current = venueChoice;
+
+  // Build / rebuild 3D venue architecture when event or selected venue changes
   useEffect(() => {
     const rt = runtimeRef.current;
     if (!rt) return;
@@ -461,11 +466,11 @@ export default function VenueViewport({
 
     const built = buildVenueScene(
       event,
-      seats,
+      latestSeatsRef.current,
       isSoftwareGl,
       rt.renderer.capabilities.getMaxAnisotropy(),
       () => rt.requestRender(),
-      venueChoice
+      latestVenueChoiceRef.current
     );
     rt.scene.add(built.root);
     rt.venue = built;
@@ -478,8 +483,7 @@ export default function VenueViewport({
       rt.renderer.compile(rt.scene, rt.camera);
     }
     rt.requestRender();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [event.id, venueChoice?.id]);
+  }, [event, venueChoice?.id]);
 
   // Sync seat statuses cleanly without rebuilding 3D geometry
   useEffect(() => {
