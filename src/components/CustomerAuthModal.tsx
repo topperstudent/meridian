@@ -44,6 +44,15 @@ export default function CustomerAuthModal({
     return () => window.clearTimeout(t);
   }, [cooldownSec]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const handleSendOtp = async (e?: FormEvent) => {
@@ -159,10 +168,10 @@ export default function CustomerAuthModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-2xl"
+        className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between bg-[#0e1526] px-6 py-4 text-white">
+        <div className="flex items-center justify-between bg-[#0e1526] px-4 py-4 text-white sm:px-6">
           <div className="flex items-center gap-2.5">
             <Smartphone className="h-5 w-5 text-amber-400" aria-hidden="true" />
             <div>
@@ -178,15 +187,16 @@ export default function CustomerAuthModal({
             type="button"
             onClick={onClose}
             aria-label="Close mobile sign in"
-            className="rounded-lg border border-white/15 bg-white/8 p-1.5 text-slate-200 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/8 text-slate-200 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="px-6 py-5">
+        <div className="light-scroll min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-safe sm:px-6 sm:pb-5">
           {errorMsg && (
             <div
+              id="customer-auth-error"
               role="alert"
               data-testid="customer-auth-error"
               className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
@@ -211,11 +221,13 @@ export default function CustomerAuthModal({
                   type="tel"
                   inputMode="tel"
                   autoComplete="tel"
+                  aria-invalid={Boolean(errorMsg)}
+                  aria-describedby={errorMsg ? 'customer-auth-error' : undefined}
                   placeholder="10-digit mobile (e.g. 9876543210)"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   disabled={busy}
-                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-950 placeholder:text-slate-400 focus:border-slate-950 focus:outline-none"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base font-medium text-slate-950 placeholder:text-slate-400 focus:border-slate-950 focus:outline-none sm:text-sm"
                 />
                 <p className="mt-1.5 text-[11px] text-slate-600">
                   No external SMS needed — your one-time verification code appears securely on screen.

@@ -34,7 +34,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerifiedUser() && (
-        request.auth.token.email == 'sanjaydhumal7567@gmail.com' ||
+        request.auth.token.email in ['sanjaydhumal7567@gmail.com', 'paynote.dhumal@gmail.com'] ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -106,7 +106,7 @@ service cloud.firestore {
           'bookingFee', 'total', 'paymentMethod', 'passLabel', 'passSignature', 'createdAt'
         ])
         && data.keys().hasOnly([
-          'bookingId', 'userId', 'eventId', 'eventTitle', 'venueId', 'venueName',
+          'bookingId', 'userId', 'eventId', 'eventTitle', 'eventDateLabel', 'venueId', 'venueName',
           'venueAreaTag', 'venueType', 'showtime', 'seatIds', 'subtotal',
           'bookingFee', 'total', 'paymentMethod', 'passLabel', 'passSignature',
           'customerName', 'paymentStatus', 'razorpayOrderId', 'razorpayPaymentId',
@@ -129,6 +129,7 @@ service cloud.firestore {
         && data.paymentMethod in ['upi', 'card', 'netbanking', 'razorpay']
         && data.passLabel is string && data.passLabel.size() >= 1 && data.passLabel.size() <= 40
         && data.passSignature is string && data.passSignature.size() >= 4 && data.passSignature.size() <= 24
+        && (!('eventDateLabel' in data) || (data.eventDateLabel is string && data.eventDateLabel.size() <= 80))
         && (!('customerName' in data) || (data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 80))
         && (!('paymentStatus' in data) || data.paymentStatus in ['paid_test', 'demo', 'cancelled', 'redeemed'])
         && (!('razorpayOrderId' in data) || (data.razorpayOrderId is string && data.razorpayOrderId.size() <= 80))

@@ -24,7 +24,7 @@ import {
   type VenueVibeKey,
 } from '../data/events';
 import type { ManagedListingView, PartnerSession } from '../components/PartnerStudio';
-import { ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '../firebase';
+import { ADMIN_EMAILS, db, handleFirestoreError, OperationType } from '../firebase';
 import { generateVenueSeats, type ConfirmedBooking } from '../utils/bookingLogic';
 
 export const FIREBASE_TOKEN_PREFIX = 'firebase.';
@@ -63,6 +63,7 @@ interface FirestoreBookingDoc {
   userId: string;
   eventId: string;
   eventTitle: string;
+  eventDateLabel?: string;
   venueId: string;
   venueName: string;
   venueAreaTag: string;
@@ -133,7 +134,7 @@ function toManagedListingView(docData: FirestoreListingDoc): ManagedListingView 
 }
 
 export async function checkIsAdminUser(user: User): Promise<boolean> {
-  if (user.email?.toLowerCase() === ADMIN_EMAIL && user.emailVerified) {
+  if (user.email && ADMIN_EMAILS.has(user.email.toLowerCase()) && user.emailVerified) {
     return true;
   }
   const adminDocPath = `admins/${user.uid}`;
@@ -516,6 +517,7 @@ export async function persistFirestoreBooking(
     userId: uid,
     eventId: booking.eventId.slice(0, 80),
     eventTitle: booking.eventTitle.slice(0, 100),
+    ...(booking.eventDateLabel ? { eventDateLabel: booking.eventDateLabel.slice(0, 80) } : {}),
     venueId: venuePart.slice(0, 80),
     venueName: booking.venueName.slice(0, 100),
     venueAreaTag: (booking.venueAreaTag || '').slice(0, 80),
@@ -631,6 +633,7 @@ export async function fetchUserBookingsFromFirestore(
         bookingId: data.bookingId,
         eventId: data.eventId,
         eventTitle: data.eventTitle,
+        ...(data.eventDateLabel ? { eventDateLabel: data.eventDateLabel } : {}),
         venueId: data.venueId,
         venueName: data.venueName,
         venueAreaTag: data.venueAreaTag,

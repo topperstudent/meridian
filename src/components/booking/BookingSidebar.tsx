@@ -69,6 +69,7 @@ export function SeatListItems({
 
 interface BookingSidebarProps {
   venueChoice: VenueLocationOption;
+  eventDateLabel?: string;
   venueNoun: string;
   tiers: TierSummary[];
   selectedSeats: SeatData[];
@@ -83,6 +84,7 @@ interface BookingSidebarProps {
 
 export default function BookingSidebar({
   venueChoice,
+  eventDateLabel,
   venueNoun,
   tiers,
   selectedSeats,
@@ -108,6 +110,7 @@ export default function BookingSidebar({
         </div>
         <p className="mt-0.5 text-xs text-slate-200 truncate">
           {venueChoice.name} · {venueChoice.areaTag}
+          {eventDateLabel ? ` · ${eventDateLabel}` : ''}
         </p>
       </div>
 

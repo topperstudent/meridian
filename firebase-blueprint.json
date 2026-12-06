@@ -224,6 +224,10 @@
           "minLength": 1,
           "maxLength": 100
         },
+        "eventDateLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
         "venueId": {
           "type": "string",
           "minLength": 1,
@@ -261,7 +265,7 @@
         },
         "paymentMethod": {
           "type": "string",
-          "enum": ["upi", "card", "netbanking"]
+          "enum": ["upi", "card", "netbanking", "razorpay"]
         },
         "passLabel": {
           "type": "string",

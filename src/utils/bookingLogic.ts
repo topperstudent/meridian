@@ -42,6 +42,7 @@ export interface ConfirmedBooking {
   bookingId: string;
   eventId: string;
   eventTitle: string;
+  eventDateLabel?: string;
   venueId?: string;
   venueName: string;
   venueAreaTag?: string;
@@ -197,6 +198,45 @@ export function getAreaOption(areaId: string): AreaOption {
   return AREA_OPTIONS.find((a) => a.id === areaId) ?? AREA_OPTIONS[0];
 }
 
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function detectNearestAreaFromCoords(
+  lat: number,
+  lng: number
+): { area: AreaOption; distanceKm: number } {
+  let best = AREA_OPTIONS[0];
+  let bestDist = Infinity;
+  for (const area of AREA_OPTIONS) {
+    const d = haversineKm(lat, lng, area.lat, area.lng);
+    if (d < bestDist) {
+      bestDist = d;
+      best = area;
+    }
+  }
+  return { area: best, distanceKm: Number(bestDist.toFixed(1)) };
+}
+
+export function getVenueLowestPrice(venue: VenueLocationOption, fallback: number): number {
+  if (!venue.tierPrices) return fallback;
+  return Math.min(venue.tierPrices.front, venue.tierPrices.mid, venue.tierPrices.vip);
+}
+
+export function getEventLowestPrice(event: EventItem): number {
+  if (!event.venues || event.venues.length === 0) return event.startingPrice;
+  return Math.min(
+    event.startingPrice,
+    ...event.venues.map((v) => getVenueLowestPrice(v, event.startingPrice))
+  );
+}
+
 export function getNearbyVenuesForEvent(
   event: EventItem,
   areaId: string
@@ -211,11 +251,16 @@ export function getNearbyVenuesForEvent(
 
 export function sortEventsByArea(
   events: ReadonlyArray<EventItem>,
-  areaId: string
+  areaId: string,
+  sortBy: 'nearest' | 'cheapest' = 'nearest'
 ): EventItem[] {
   return [...events].sort((a, b) => {
     const minA = getNearbyVenuesForEvent(a, areaId)[0]?.distanceKm ?? 99;
     const minB = getNearbyVenuesForEvent(b, areaId)[0]?.distanceKm ?? 99;
+    if (sortBy === 'cheapest') {
+      const priceDiff = getEventLowestPrice(a) - getEventLowestPrice(b);
+      if (priceDiff !== 0) return priceDiff;
+    }
     return minA - minB;
   });
 }

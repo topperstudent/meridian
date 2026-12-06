@@ -12,8 +12,9 @@ import {
 } from './venueBuilders';
 
 export interface CameraCommand {
-  mode: 'overview' | 'front' | 'seat' | 'zoomIn' | 'zoomOut';
+  mode: 'overview' | 'front' | 'reset' | 'section' | 'seat' | 'zoomIn' | 'zoomOut';
   seatId?: string;
+  tierKey?: string;
   seq: number;
 }
 
@@ -24,6 +25,8 @@ interface VenueViewportProps {
   cameraCommand: CameraCommand;
   onToggleSeat: (seatId: string) => void;
   onUserOrbit?: () => void;
+  onSceneReady?: () => void;
+  onWebGLError?: (reason: string) => void;
 }
 
 const isSoftwareGl = (() => {
@@ -48,6 +51,8 @@ export default function VenueViewport({
   cameraCommand,
   onToggleSeat,
   onUserOrbit,
+  onSceneReady,
+  onWebGLError,
 }: VenueViewportProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
@@ -61,6 +66,12 @@ export default function VenueViewport({
 
   const onUserOrbitRef = useRef(onUserOrbit);
   onUserOrbitRef.current = onUserOrbit;
+
+  const onSceneReadyRef = useRef(onSceneReady);
+  onSceneReadyRef.current = onSceneReady;
+
+  const onWebGLErrorRef = useRef(onWebGLError);
+  onWebGLErrorRef.current = onWebGLError;
 
   const isSeatedViewRef = useRef(false);
 
@@ -89,6 +100,17 @@ export default function VenueViewport({
     const mount = mountRef.current;
     if (!mount) return;
 
+    const isCoarsePointer =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const getTargetDpr = () =>
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isCoarsePointer ? 1.5 : 2);
+
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x070a12);
     scene.fog = new THREE.FogExp2(0x070a12, 0.008);
@@ -97,29 +119,49 @@ export default function VenueViewport({
     const height = mount.clientHeight || window.innerHeight;
 
     const camera = new THREE.PerspectiveCamera(50, width / height, 0.2, 240);
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
-    renderer.setSize(width, height);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    mount.appendChild(renderer.domElement);
+    let renderer: THREE.WebGLRenderer;
+    let envTex: THREE.Texture;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl && !isCoarsePointer,
+        powerPreference: 'high-performance',
+      });
+      renderer.setSize(width, height);
+      renderer.setPixelRatio(getTargetDpr());
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      renderer.shadowMap.enabled = !isSoftwareGl && !isCoarsePointer;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.domElement.style.touchAction = 'none';
+      mount.appendChild(renderer.domElement);
 
-    const handleContextLost = (e: Event) => e.preventDefault();
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environment = envTex;
+      pmremGenerator.dispose();
+    } catch {
+      onWebGLErrorRef.current?.(
+        '3D WebGL acceleration is unavailable on this browser. Switched to the interactive 2D seat map.'
+      );
+      return;
+    }
+
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      onWebGLErrorRef.current?.(
+        '3D graphics context was interrupted. Switched to the 2D interactive seat map so you can continue booking.'
+      );
+    };
+    const handleContextRestored = () => {
+      handleResize();
+      requestRender();
+    };
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
-
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
-    pmremGenerator.dispose();
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = !isSoftwareGl;
+    controls.enableDamping = !isSoftwareGl && !prefersReducedMotion;
     controls.dampingFactor = 0.065;
     controls.minDistance = 3.5;
     controls.maxDistance = 88;
@@ -213,7 +255,7 @@ export default function VenueViewport({
         }
 
         if (isSeatedViewRef.current) {
-          if (!camTransition.active && seatedAnchor.active) {
+          if (!camTransition.active && seatedAnchor.active && !prefersReducedMotion) {
             // Subtle natural human breathing & neck micro-movement ("only a little")
             const ramp = Math.min(1, Math.max(0, (now - seatedAnchor.enteredAt) / 600));
             const dampAlpha = 1 - Math.exp(-5.0 * Math.max(dt, 0.016));
@@ -263,13 +305,14 @@ export default function VenueViewport({
 
         const rtNow = runtimeRef.current;
         let seatsAnimating = false;
-        if (rtNow?.venue) {
+        if (rtNow?.venue && !prefersReducedMotion) {
           seatsAnimating = animateDynamicSeats(rtNow.venue.seatMeshes, rtNow.hoveredMesh, nowSec);
           rtNow.venue.animate?.(nowSec);
         }
 
         if (
           !isSoftwareGl &&
+          !prefersReducedMotion &&
           (isSeatedViewRef.current || seatsAnimating || Boolean(rtNow?.venue?.animate))
         ) {
           renderDirty = true;
@@ -288,7 +331,7 @@ export default function VenueViewport({
     }
 
     function flyTo(pos: THREE.Vector3, lookAt: THREE.Vector3) {
-      if (isSoftwareGl) {
+      if (isSoftwareGl || prefersReducedMotion) {
         camTransition.active = false;
         camera.position.copy(pos);
         controls.target.copy(lookAt);
@@ -306,8 +349,13 @@ export default function VenueViewport({
       requestRender();
     }
 
+    let orbitActive = false;
+    let orbitMoved = false;
+
     controls.addEventListener('start', () => {
       if (isSeatedViewRef.current) return;
+      orbitActive = true;
+      orbitMoved = false;
       if (camTransition.active) {
         camTransition.active = false;
       }
@@ -315,14 +363,23 @@ export default function VenueViewport({
     });
 
     controls.addEventListener('change', () => {
+      if (orbitActive) {
+        orbitMoved = true;
+      }
       if (!isSeatedViewRef.current) {
         requestRender();
       }
     });
 
-    // Raycasting & Tooltip
+    controls.addEventListener('end', () => {
+      orbitActive = false;
+    });
+
+    // Raycasting, Multi-touch Disambiguation & Tooltip
     const raycaster = new THREE.Raycaster();
     const pointerNDC = new THREE.Vector2();
+    const activePointers = new Set<number>();
+    let hadMultiTouch = false;
     let pointerDownX = 0;
     let pointerDownY = 0;
     let lastRaycastTime = 0;
@@ -449,20 +506,44 @@ export default function VenueViewport({
     };
 
     const onPointerDown = (e: PointerEvent) => {
+      activePointers.add(e.pointerId);
+      if (activePointers.size > 1) {
+        hadMultiTouch = true;
+        hideTooltip();
+        return;
+      }
       if (isSeatedViewRef.current) return;
+      orbitMoved = false;
       pointerDownX = e.clientX;
       pointerDownY = e.clientY;
+      if (e.pointerType === 'touch') {
+        hideTooltip();
+      }
       if (!runtimeRef.current?.hoveredMesh) {
         renderer.domElement.style.cursor = 'grabbing';
       }
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      activePointers.delete(e.pointerId);
       const rt = runtimeRef.current;
-      if (!rt || !rt.venue || isSeatedViewRef.current) return;
 
       const dist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
-      if (dist <= 5) {
+      const isCleanSingleTap =
+        e.isPrimary !== false &&
+        !hadMultiTouch &&
+        !orbitMoved &&
+        activePointers.size === 0 &&
+        dist <= 6;
+
+      if (activePointers.size === 0) {
+        hadMultiTouch = false;
+        orbitMoved = false;
+      }
+
+      if (!rt || !rt.venue || isSeatedViewRef.current) return;
+
+      if (isCleanSingleTap) {
         updatePointerNDC(e.clientX, e.clientY);
         raycaster.setFromCamera(pointerNDC, camera);
         const hits = raycaster.intersectObjects(rt.venue.seatMeshes, false);
@@ -481,22 +562,35 @@ export default function VenueViewport({
         : 'grab';
     };
 
+    const onPointerCancel = (e: PointerEvent) => {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size === 0) {
+        hadMultiTouch = false;
+        orbitMoved = false;
+      }
+    };
+
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerleave', onPointerLeave);
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointercancel', onPointerCancel);
 
     const handleResize = () => {
       if (!mount) return;
       const w = mount.clientWidth || window.innerWidth;
       const h = mount.clientHeight || window.innerHeight;
+      if (w <= 0 || h <= 0) return;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+      renderer.setPixelRatio(getTargetDpr());
       requestRender();
     };
     window.addEventListener('resize', handleResize);
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => handleResize()) : null;
+    resizeObserver?.observe(mount);
 
     runtimeRef.current = {
       scene,
@@ -515,11 +609,14 @@ export default function VenueViewport({
       cancelAnimationFrame(frameId);
       clearTimeout(timeoutId);
       window.removeEventListener('resize', handleResize);
+      resizeObserver?.disconnect();
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
       if (runtimeRef.current?.venue) {
         scene.remove(runtimeRef.current.venue.root);
         runtimeRef.current.venue.dispose();
@@ -574,6 +671,7 @@ export default function VenueViewport({
       rt.renderer.compile(rt.scene, rt.camera);
     }
     rt.requestRender();
+    onSceneReadyRef.current?.();
   }, [event, venueChoice?.id]);
 
   // Sync seat statuses cleanly without rebuilding 3D geometry
@@ -609,7 +707,7 @@ export default function VenueViewport({
     const rt = runtimeRef.current;
     if (!rt || !rt.venue || cameraCommand.seq === 0) return;
 
-    if (cameraCommand.mode === 'overview') {
+    if (cameraCommand.mode === 'overview' || cameraCommand.mode === 'reset') {
       isSeatedViewRef.current = false;
       rt.seatedAnchor.active = false;
       rt.controls.enabled = true;
@@ -619,6 +717,54 @@ export default function VenueViewport({
       rt.seatedAnchor.active = false;
       rt.controls.enabled = true;
       rt.flyTo(rt.venue.presets.front.position, rt.venue.presets.front.target);
+    } else if (cameraCommand.mode === 'section' && cameraCommand.tierKey) {
+      const matching = rt.venue.seatMeshes
+        .map((m) => m.userData.seat as SeatData)
+        .filter((s) => s.tierKey === cameraCommand.tierKey);
+      if (matching.length === 0) return;
+
+      // Group by section name and focus the primary/frontmost stand so 4-sided bowls don't cancel out at (0,0,0)
+      const bySection = new Map<string, SeatData[]>();
+      for (const s of matching) {
+        const list = bySection.get(s.section) ?? [];
+        list.push(s);
+        bySection.set(s.section, list);
+      }
+      const sections = Array.from(bySection.values());
+      const focusCluster =
+        sections.find((list) => list.some((s) => s.z >= 0)) ?? sections[0];
+
+      const centroid = new THREE.Vector3();
+      const lookAvg = new THREE.Vector3();
+      for (const s of focusCluster) {
+        centroid.x += s.x;
+        centroid.y += s.baseY;
+        centroid.z += s.z;
+        lookAvg.x += s.lookAt[0];
+        lookAvg.y += s.lookAt[1];
+        lookAvg.z += s.lookAt[2];
+      }
+      centroid.divideScalar(focusCluster.length);
+      lookAvg.divideScalar(focusCluster.length);
+
+      const forwardDir = lookAvg.clone().sub(centroid);
+      forwardDir.y = 0;
+      if (forwardDir.lengthSq() < 0.01) {
+        forwardDir.set(0, 0, -1);
+      } else {
+        forwardDir.normalize();
+      }
+
+      const camPos = centroid
+        .clone()
+        .addScaledVector(forwardDir, -7.8)
+        .add(new THREE.Vector3(0, 5.2, 0));
+      const targetPos = centroid.clone().lerp(lookAvg, 0.35);
+
+      isSeatedViewRef.current = false;
+      rt.seatedAnchor.active = false;
+      rt.controls.enabled = true;
+      rt.flyTo(camPos, targetPos);
     } else if (cameraCommand.mode === 'zoomIn' || cameraCommand.mode === 'zoomOut') {
       if (isSeatedViewRef.current) return;
       const offset = rt.camera.position.clone().sub(rt.controls.target);

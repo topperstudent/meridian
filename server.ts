@@ -37,6 +37,10 @@ interface CustomerAuthedRequest extends Request {
   customerSession?: { phoneHash: string; maskedPhone: string };
 }
 
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+}
+
 function isAllowedOrigin(originHeader: string, hostHeader: string | undefined): boolean {
   try {
     const parsed = new URL(originHeader);
@@ -47,15 +51,20 @@ function isAllowedOrigin(originHeader: string, hostHeader: string | undefined): 
     if (hostname === 'localhost' || hostname === '127.0.0.1') {
       return true;
     }
-    if (
-      hostname.endsWith('.aistudio.google.com') ||
-      hostname.endsWith('.run.app') ||
-      hostname.endsWith('.vercel.app')
-    ) {
+    if (hostname === 'aistudio.google.com') {
       return true;
     }
-    const configuredOrigin = (process.env.FRONTEND_ORIGIN || '').trim();
-    if (configuredOrigin && originHeader === configuredOrigin) {
+    const vercelHosts = [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      .map((v) => v.trim().toLowerCase());
+    if (vercelHosts.includes(parsed.host.toLowerCase())) {
+      return true;
+    }
+    const configuredOrigins = (process.env.FRONTEND_ORIGIN || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (configuredOrigins.includes(originHeader)) {
       return true;
     }
     return false;
@@ -90,13 +99,15 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
   });
 
   app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+  if (process.env.VERCEL === '1' || process.env.TRUST_PROXY === 'true') {
+    app.set('trust proxy', 1);
+  }
 
   // Security headers (including Razorpay Checkout domains + AI Studio iframe compatibility)
   app.use((req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     if (isProduction) {
       res.setHeader(
@@ -126,6 +137,7 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Max-Age', '600');
       if (req.method === 'OPTIONS') {
         res.status(204).end();
         return;
@@ -175,6 +187,12 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
     maxRequests: 40,
     keyPrefix: 'booking',
     message: 'Too many booking requests. Please wait a moment before retrying.',
+  });
+  const qrRateLimit = createRateLimitMiddleware(limiter, {
+    windowMs: 60 * 1000,
+    maxRequests: 25,
+    keyPrefix: 'qr',
+    message: 'Too many ticket verification attempts. Please wait a minute.',
   });
 
   function requirePartnerAuth(req: AuthedRequest, res: Response, next: NextFunction) {
@@ -346,6 +364,19 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
     res.json({ ok: true, token: result.token, session: result.session });
   });
 
+  app.post('/api/partner/quick-access', authRateLimit, (req: Request, res: Response) => {
+    const orgName =
+      isPlainObject(req.body) && typeof req.body.organizationName === 'string'
+        ? req.body.organizationName
+        : '';
+    const result = listingService.quickPartnerAccess(orgName);
+    if (!result.ok) {
+      res.status(result.status).json({ ok: false, error: result.error });
+      return;
+    }
+    res.json({ ok: true, token: result.token, session: result.session });
+  });
+
   // 3. Partner & Admin Listing Management
   app.get('/api/partner/listings', requirePartnerAuth, (req: AuthedRequest, res: Response) => {
     const session = req.partnerSession!;
@@ -486,7 +517,11 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/bookings/lock', bookingRateLimit, (req: Request, res: Response) => {
-    const body = req.body ?? {};
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ ok: false, error: 'Invalid request payload.' });
+      return;
+    }
+    const body = req.body;
     const result = securityService.createSeatLock({
       eventId: typeof body.eventId === 'string' ? body.eventId : '',
       venueId: typeof body.venueId === 'string' ? body.venueId : '',
@@ -508,7 +543,11 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/bookings/release', bookingRateLimit, (req: Request, res: Response) => {
-    const lockId = typeof req.body?.lockId === 'string' ? req.body.lockId : '';
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ ok: false, error: 'Invalid request payload.' });
+      return;
+    }
+    const lockId = typeof req.body.lockId === 'string' ? req.body.lockId : '';
     const result = securityService.releaseSeatLock(lockId);
     if (result.slotKey) {
       const [evId, venId, st] = result.slotKey.split('::');
@@ -518,7 +557,11 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/payments/razorpay/order', bookingRateLimit, async (req: Request, res: Response) => {
-    const body = req.body ?? {};
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ ok: false, error: 'Invalid order payload.' });
+      return;
+    }
+    const body = req.body;
     const result = await securityService.createRazorpayOrder({
       lockId: typeof body.lockId === 'string' ? body.lockId : undefined,
       eventId: typeof body.eventId === 'string' ? body.eventId : '',
@@ -541,8 +584,12 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/payments/razorpay/test-simulate', bookingRateLimit, (req: Request, res: Response) => {
-    const lockId = typeof req.body?.lockId === 'string' ? req.body.lockId : '';
-    const orderId = typeof req.body?.orderId === 'string' ? req.body.orderId : '';
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ ok: false, error: 'Invalid simulation payload.' });
+      return;
+    }
+    const lockId = typeof req.body.lockId === 'string' ? req.body.lockId : '';
+    const orderId = typeof req.body.orderId === 'string' ? req.body.orderId : '';
     const result = securityService.issueTestSimulatorPayment(lockId, orderId);
     if (!result.ok) {
       res.status(result.status).json({ ok: false, error: result.error });
@@ -552,7 +599,11 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/payments/razorpay/verify', bookingRateLimit, (req: Request, res: Response) => {
-    const body = req.body ?? {};
+    if (!isPlainObject(req.body)) {
+      res.status(400).json({ ok: false, error: 'Invalid payment verification payload.' });
+      return;
+    }
+    const body = req.body;
     const result = securityService.verifyRazorpayPayment({
       lockId: typeof body.lockId === 'string' ? body.lockId : '',
       razorpayOrderId: typeof body.razorpayOrderId === 'string' ? body.razorpayOrderId : '',
@@ -560,7 +611,13 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
       razorpaySignature: typeof body.razorpaySignature === 'string' ? body.razorpaySignature : '',
       clientAmountPaise:
         typeof body.clientAmountPaise === 'number' ? body.clientAmountPaise : undefined,
-      paymentMethod: body.paymentMethod,
+      paymentMethod:
+        body.paymentMethod === 'upi' ||
+        body.paymentMethod === 'card' ||
+        body.paymentMethod === 'netbanking' ||
+        body.paymentMethod === 'razorpay'
+          ? body.paymentMethod
+          : undefined,
     });
     if (!result.ok) {
       res.status(result.status).json({ ok: false, error: result.error });
@@ -577,61 +634,23 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
     });
   });
 
-  // 6. Legacy / Direct Compatibility Endpoints
-  app.post('/api/bookings/confirm', bookingRateLimit, (req: Request, res: Response) => {
-    const body = req.body ?? {};
-    const result = securityService.confirmBooking({
-      verificationToken: typeof body.verificationToken === 'string' ? body.verificationToken : '',
-      eventId: typeof body.eventId === 'string' ? body.eventId : '',
-      venueId: typeof body.venueId === 'string' ? body.venueId : '',
-      showtime: typeof body.showtime === 'string' ? body.showtime : '',
-      seatIds: Array.isArray(body.seatIds) ? body.seatIds : [],
-      paymentMethod: body.paymentMethod,
-      customerName: typeof body.customerName === 'string' ? body.customerName : undefined,
-      customerEmail: typeof body.customerEmail === 'string' ? body.customerEmail : undefined,
+  // 6. Payment-Bypass Routes Disabled (Enforce Razorpay Order + Verification)
+  app.post('/api/bookings/confirm', bookingRateLimit, (_req: Request, res: Response) => {
+    res.status(403).json({
+      ok: false,
+      error: 'Direct booking bypass is disabled. Complete Razorpay Checkout verification.',
     });
-    if (!result.ok) {
-      res.status(result.status).json({ ok: false, error: result.error });
-      return;
-    }
-    if (result.booking) {
-      broadcastSlotBookedSeats(
-        result.booking.eventId,
-        result.booking.venueId ?? String(body.venueId || ''),
-        result.booking.showtime
-      );
-    }
-    res.status(201).json({ ok: true, booking: result.booking });
   });
 
-  app.post('/api/bookings/direct', bookingRateLimit, (req: Request, res: Response) => {
-    const body = req.body ?? {};
-    const result = securityService.confirmDirectBooking({
-      phone: typeof body.phone === 'string' ? body.phone : '',
-      customerName: typeof body.customerName === 'string' ? body.customerName : undefined,
-      customerEmail: typeof body.customerEmail === 'string' ? body.customerEmail : undefined,
-      eventId: typeof body.eventId === 'string' ? body.eventId : '',
-      venueId: typeof body.venueId === 'string' ? body.venueId : '',
-      showtime: typeof body.showtime === 'string' ? body.showtime : '',
-      seatIds: Array.isArray(body.seatIds) ? body.seatIds : [],
-      paymentMethod: body.paymentMethod,
+  app.post('/api/bookings/direct', bookingRateLimit, (_req: Request, res: Response) => {
+    res.status(403).json({
+      ok: false,
+      error: 'Unverified direct seat reservation is disabled. Complete Razorpay Checkout verification.',
     });
-    if (!result.ok) {
-      res.status(result.status).json({ ok: false, error: result.error });
-      return;
-    }
-    if (result.booking) {
-      broadcastSlotBookedSeats(
-        result.booking.eventId,
-        result.booking.venueId ?? String(body.venueId || ''),
-        result.booking.showtime
-      );
-    }
-    res.status(201).json({ ok: true, booking: result.booking });
   });
 
   // 7. Cryptographic QR Verification & Single-Use Ticket Redemption (Zero PII leaked)
-  app.get('/api/bookings/verify/:bookingId', bookingRateLimit, (req: Request, res: Response) => {
+  app.get('/api/bookings/verify/:bookingId', qrRateLimit, (req: Request, res: Response) => {
     const code = typeof req.query.code === 'string' ? req.query.code : undefined;
     const result = securityService.verifyTicketQr(String(req.params.bookingId || ''), code);
     if (!result.ok || !result.booking) {
@@ -644,10 +663,10 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
       verified: Boolean(result.validForEntry),
       bookingId: b.bookingId,
       eventTitle: b.eventTitle,
+      ...(b.eventDateLabel ? { eventDateLabel: b.eventDateLabel } : {}),
       venueName: b.venueName,
       showtime: b.showtime,
       seatIds: b.seats.map((s) => s.id),
-      customerName: b.customerName,
       verifiedPhoneMasked: b.verifiedPhoneMasked,
       paymentStatus: b.paymentStatus ?? 'paid_test',
       isDemo: Boolean(b.isDemo),
@@ -657,8 +676,8 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
     });
   });
 
-  app.post('/api/bookings/redeem/:bookingId', bookingRateLimit, (req: Request, res: Response) => {
-    const code = typeof req.body?.code === 'string' ? req.body.code : '';
+  app.post('/api/bookings/redeem/:bookingId', qrRateLimit, (req: Request, res: Response) => {
+    const code = isPlainObject(req.body) && typeof req.body.code === 'string' ? req.body.code : '';
     const result = securityService.redeemTicket(String(req.params.bookingId || ''), code);
     if (!result.ok || !result.booking) {
       res.status(result.status).json({ ok: false, error: result.error });

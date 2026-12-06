@@ -98,13 +98,15 @@ export function buildBasketballScene(
   scorerTable.position.set(0, 0.39, -8.35);
   root.add(scorerTable);
 
+  const benchGeo = new THREE.BoxGeometry(4.8, 0.56, 0.82);
+  const stripGeo = new THREE.BoxGeometry(4.8, 0.12, 0.14);
   [-6.8, 6.8].forEach((bx, idx) => {
-    const teamBench = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.56, 0.82), benchMat);
+    const teamBench = new THREE.Mesh(benchGeo, benchMat);
     teamBench.position.set(bx, 0.28, -8.35);
     root.add(teamBench);
 
     const teamStrip = new THREE.Mesh(
-      new THREE.BoxGeometry(4.8, 0.12, 0.14),
+      stripGeo,
       new THREE.MeshStandardMaterial({
         color: idx === 0 ? match.homeColor : match.awayColor,
         emissive: idx === 0 ? match.homeColor : match.awayColor,
@@ -132,13 +134,15 @@ export function buildBasketballScene(
     roughness: 0.26,
   });
 
+  const zRibbonGeo = new THREE.BoxGeometry(24.8, 0.66, 0.18);
+  const xRibbonGeo = new THREE.BoxGeometry(0.18, 0.66, 15.8);
   [-9.25, 9.25].forEach((zRibbon) => {
-    const board = new THREE.Mesh(new THREE.BoxGeometry(24.8, 0.66, 0.18), ledMat);
+    const board = new THREE.Mesh(zRibbonGeo, ledMat);
     board.position.set(0, 0.34, zRibbon);
     root.add(board);
   });
   [-14.85, 14.85].forEach((xRibbon) => {
-    const board = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.66, 15.8), ledMat);
+    const board = new THREE.Mesh(xRibbonGeo, ledMat);
     board.position.set(xRibbon, 0.34, 0);
     root.add(board);
   });
@@ -182,53 +186,60 @@ export function buildBasketballScene(
     side: THREE.DoubleSide,
     depthWrite: false,
   });
+  const shotClockMat = new THREE.MeshStandardMaterial({
+    color: 0x090d16,
+    emissive: 0xf97316,
+    emissiveIntensity: 0.42,
+  });
+
+  const basePadGeo = new THREE.BoxGeometry(1.15, 0.95, 1.0);
+  const uprightGeo = new THREE.BoxGeometry(0.32, 3.25, 0.32);
+  const boomGeo = new THREE.BoxGeometry(1.9, 0.24, 0.24);
+  const backboardGeo = new THREE.BoxGeometry(0.08, 1.25, 1.95);
+  const frameGeo = new THREE.BoxGeometry(0.1, 0.06, 2.0);
+  const rimGeo = new THREE.TorusGeometry(0.28, 0.032, 10, 24);
+  const netGeo = new THREE.CylinderGeometry(0.26, 0.16, 0.46, 14, 1, true);
+  const shotClockGeo = new THREE.BoxGeometry(0.34, 0.38, 0.56);
 
   [-1, 1].forEach((signX) => {
     const baseX = signX * 14.0;
     const boardX = signX * 12.15;
     const rimX = signX * 11.68;
 
-    const basePad = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.95, 1.0), padMat);
+    const basePad = new THREE.Mesh(basePadGeo, padMat);
     basePad.position.set(baseX, 0.48, 0);
     root.add(basePad);
 
-    const upright = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.25, 0.32), stanchionMat);
+    const upright = new THREE.Mesh(uprightGeo, stanchionMat);
     upright.position.set(baseX, 2.05, 0);
     root.add(upright);
 
-    const boom = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.24, 0.24), stanchionMat);
+    const boom = new THREE.Mesh(boomGeo, stanchionMat);
     boom.position.set((baseX + boardX) / 2, 3.35, 0);
     root.add(boom);
 
-    const backboard = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.25, 1.95), glassMat);
+    const backboard = new THREE.Mesh(backboardGeo, glassMat);
     backboard.position.set(boardX, 3.22, 0);
     root.add(backboard);
 
-    const topFrame = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 2.0), frameBorderMat);
+    const topFrame = new THREE.Mesh(frameGeo, frameBorderMat);
     topFrame.position.set(boardX, 3.85, 0);
     root.add(topFrame);
 
-    const bottomFrame = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 2.0), frameBorderMat);
+    const bottomFrame = new THREE.Mesh(frameGeo, frameBorderMat);
     bottomFrame.position.set(boardX, 2.59, 0);
     root.add(bottomFrame);
 
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.032, 10, 24), rimMat);
+    const rim = new THREE.Mesh(rimGeo, rimMat);
     rim.rotation.x = Math.PI / 2;
     rim.position.set(rimX, 2.86, 0);
     root.add(rim);
 
-    const net = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.16, 0.46, 14, 1, true), netMat);
+    const net = new THREE.Mesh(netGeo, netMat);
     net.position.set(rimX, 2.61, 0);
     root.add(net);
 
-    const shotClock = new THREE.Mesh(
-      new THREE.BoxGeometry(0.34, 0.38, 0.56),
-      new THREE.MeshStandardMaterial({
-        color: 0x090d16,
-        emissive: 0xf97316,
-        emissiveIntensity: 0.42,
-      })
-    );
+    const shotClock = new THREE.Mesh(shotClockGeo, shotClockMat);
     shotClock.position.set(boardX, 4.18, 0);
     root.add(shotClock);
   });
@@ -280,8 +291,9 @@ export function buildBasketballScene(
     { pos: [3.44, 10.6, 0], rotY: Math.PI / 2 },
     { pos: [-3.44, 10.6, 0], rotY: -Math.PI / 2 },
   ];
+  const screenFaceGeo = new THREE.PlaneGeometry(6.2, 3.1);
   for (const s of screenSides) {
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 3.1), screenMat);
+    const face = new THREE.Mesh(screenFaceGeo, screenMat);
     face.position.set(...s.pos);
     face.rotation.y = s.rotY;
     root.add(face);
@@ -293,17 +305,19 @@ export function buildBasketballScene(
     emissiveIntensity: 1.5,
     roughness: 0.2,
   });
+  const haloGeo = new THREE.TorusGeometry(4.95, 0.1, 8, 36);
   [8.7, 12.5].forEach((hy) => {
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(4.95, 0.1, 8, 36), jumbotronHaloMat);
+    const halo = new THREE.Mesh(haloGeo, jumbotronHaloMat);
     halo.rotation.x = Math.PI / 2;
     halo.rotation.z = Math.PI / 4;
     halo.position.set(0, hy, 0);
     root.add(halo);
   });
 
+  const cableGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.4, 6);
   [-2.6, 2.6].forEach((cx) => {
     [-2.6, 2.6].forEach((cz) => {
-      const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 6), trussMat);
+      const cable = new THREE.Mesh(cableGeo, trussMat);
       cable.position.set(cx, 13.3, cz);
       root.add(cable);
     });
@@ -326,20 +340,19 @@ export function buildBasketballScene(
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  const spotCones: THREE.Mesh[] = [];
+  const spotConeGeo = new THREE.ConeGeometry(4.4, 16, 16, 1, true);
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
     const sx = Math.cos(a) * 10.3;
     const sz = Math.sin(a) * 10.3;
     const cone = new THREE.Mesh(
-      new THREE.ConeGeometry(4.4, 16, 16, 1, true),
+      spotConeGeo,
       i % 2 === 0 ? coneMatOrange : coneMatCyan
     );
     cone.position.set(sx * 0.56, 7.6, sz * 0.56);
     cone.lookAt(0, 0.1, 0);
     cone.rotateX(Math.PI / 2);
     root.add(cone);
-    spotCones.push(cone);
   }
 
   // Tiered Bowl Risers matching generateBasketballSeats coordinates
@@ -362,19 +375,24 @@ export function buildBasketballScene(
     { distZ: 17.8, y: 4.5, depth: 2.2 },
     { distZ: 20.0, y: 5.7, depth: 2.2 },
   ];
+  const sideStepGeos = sideSteps.map(
+    (step) => new THREE.BoxGeometry(27.8, step.y, step.depth)
+  );
+  const backWallGeo = new THREE.BoxGeometry(28.6, 7.8, 0.65);
+  const sideFasciaGeo = new THREE.BoxGeometry(27.8, 0.16, 0.16);
 
   [-1, 1].forEach((sz) => {
-    for (const step of sideSteps) {
-      const riser = new THREE.Mesh(new THREE.BoxGeometry(27.8, step.y, step.depth), standMat);
+    sideSteps.forEach((step, idx) => {
+      const riser = new THREE.Mesh(sideStepGeos[idx], standMat);
       riser.position.set(0, step.y / 2, sz * step.distZ);
       root.add(riser);
-    }
+    });
 
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(28.6, 7.8, 0.65), standMat);
+    const backWall = new THREE.Mesh(backWallGeo, standMat);
     backWall.position.set(0, 3.9, sz * 21.5);
     root.add(backWall);
 
-    const fascia = new THREE.Mesh(new THREE.BoxGeometry(27.8, 0.16, 0.16), fasciaMat);
+    const fascia = new THREE.Mesh(sideFasciaGeo, fasciaMat);
     fascia.position.set(0, 3.65, sz * 16.65);
     root.add(fascia);
   });
@@ -385,19 +403,24 @@ export function buildBasketballScene(
     { distX: 20.3, y: 2.55, depth: 2.1 },
     { distX: 23.4, y: 4.5, depth: 2.2 },
   ];
+  const baseStepGeos = baseSteps.map(
+    (step) => new THREE.BoxGeometry(step.depth, step.y, 17.6)
+  );
+  const endWallGeo = new THREE.BoxGeometry(0.65, 6.8, 18.4);
+  const baseFasciaGeo = new THREE.BoxGeometry(0.16, 0.16, 17.6);
 
   [-1, 1].forEach((sx) => {
-    for (const step of baseSteps) {
-      const riser = new THREE.Mesh(new THREE.BoxGeometry(step.depth, step.y, 17.6), standMat);
+    baseSteps.forEach((step, idx) => {
+      const riser = new THREE.Mesh(baseStepGeos[idx], standMat);
       riser.position.set(sx * step.distX, step.y / 2, 0);
       root.add(riser);
-    }
+    });
 
-    const endWall = new THREE.Mesh(new THREE.BoxGeometry(0.65, 6.8, 18.4), standMat);
+    const endWall = new THREE.Mesh(endWallGeo, standMat);
     endWall.position.set(sx * 24.9, 3.4, 0);
     root.add(endWall);
 
-    const fascia = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 17.6), fasciaMat);
+    const fascia = new THREE.Mesh(baseFasciaGeo, fasciaMat);
     fascia.position.set(sx * 22.25, 3.65, 0);
     root.add(fascia);
   });

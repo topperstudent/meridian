@@ -9,6 +9,8 @@ export interface AreaOption {
   city: string;
   label: string;
   shortLabel: string;
+  lat: number;
+  lng: number;
 }
 
 export interface TierPrices {
@@ -64,6 +66,12 @@ export interface EventItem {
     secondary: string;
     label: string;
   };
+  trailerMeta?: {
+    tagline: string;
+    durationLabel: string;
+    scenes: string[];
+    accentHex: string;
+  };
   matchMeta?: FootballMatchMeta;
   venues: VenueLocationOption[];
 }
@@ -74,24 +82,32 @@ export const AREA_OPTIONS: AreaOption[] = [
     city: 'Mumbai',
     label: 'Bandra West, Mumbai',
     shortLabel: 'Bandra, Mumbai',
+    lat: 19.0596,
+    lng: 72.8295,
   },
   {
     id: 'mumbai-andheri',
     city: 'Mumbai',
     label: 'Andheri West, Mumbai',
     shortLabel: 'Andheri, Mumbai',
+    lat: 19.1136,
+    lng: 72.8697,
   },
   {
     id: 'bengaluru-indiranagar',
     city: 'Bengaluru',
     label: 'Indiranagar, Bengaluru',
     shortLabel: 'Bengaluru',
+    lat: 12.9784,
+    lng: 77.6408,
   },
   {
     id: 'delhi-saket',
     city: 'Delhi NCR',
     label: 'Saket, New Delhi',
     shortLabel: 'Delhi NCR',
+    lat: 28.5245,
+    lng: 77.2066,
   },
 ];
 
@@ -244,6 +260,17 @@ export const EVENTS: EventItem[] = [
       secondary: '#be123c',
       label: 'EETHA · IMAX',
     },
+    trailerMeta: {
+      tagline: 'A grand musical odyssey on 70ft curved IMAX Laser',
+      durationLabel: '0:18 Preview Reel',
+      scenes: [
+        'MADDOCK FILMS & LAXMAN UTEKAR PRESENT',
+        'SHRADDHA KAPOOR · RANDEEP HOODA',
+        'RHYTHM OF THE STAGE · DOLBY ATMOS SOUND',
+        'EXPERIENCE EVERY FRAME IN 3D IMAX',
+      ],
+      accentHex: '#f59e0b',
+    },
     venues: CINEMA_VENUES_EETHA,
   },
   {
@@ -264,6 +291,17 @@ export const EVENTS: EventItem[] = [
       secondary: '#f59e0b',
       label: 'STREE 2 · LASER',
     },
+    trailerMeta: {
+      tagline: 'Chanderi’s midnight legend returns in extended 4K Laser',
+      durationLabel: '0:18 Preview Reel',
+      scenes: [
+        'RETURN TO CHANDERI · EXTENDED CUT',
+        'SHRADDHA KAPOOR · RAJKUMMAR RAO',
+        'UNSEEN MIDNIGHT SCENES & BONUS FINALE',
+        'BOOK YOUR ACOUSTIC CLUB SEATS',
+      ],
+      accentHex: '#10b981',
+    },
     venues: CINEMA_VENUES_STREE,
   },
   {
@@ -283,6 +321,17 @@ export const EVENTS: EventItem[] = [
       primary: '#38bdf8',
       secondary: '#f59e0b',
       label: 'ORBITAL HORIZON',
+    },
+    trailerMeta: {
+      tagline: 'Beyond low-Earth orbit in towering 1.43:1 IMAX Dome clarity',
+      durationLabel: '0:18 Preview Reel',
+      scenes: [
+        'FILMED ON 70MM IMAX CAMERAS',
+        'ORBITAL STATION TITAN · YEAR 2084',
+        'SUB-BASS DOME ACOUSTIC IMMERSION',
+        'RESERVE CENTER-ROW IMAX SIGHTLINES',
+      ],
+      accentHex: '#38bdf8',
     },
     venues: CINEMA_VENUES_ORBITAL,
   },

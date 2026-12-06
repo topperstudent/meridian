@@ -1,19 +1,22 @@
 # Security Summary
 
-**Reviewed Files**: 22  
-**Issues Resolved**: 8
+**Reviewed Files**: 26  
+**Issues Resolved**: 11
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
 |---|---|---|---|---|---|---|
 | Client-Trusted Payment & Direct Booking State | `src/components/SecureCheckoutModal.tsx` | 217 | Bookings previously relied on simplified verification without an authoritative order-lock lifecycle, Razorpay HMAC verification, or clear test/demo labeling. | High | Fixed | Implemented server-side order creation (`createRazorpayOrder`), HMAC-SHA256 signature verification (`verifyRazorpayPayment`) using `crypto.timingSafeEqual`, and explicit `DEMO · TEST MODE` labeling for sandbox/offline fallbacks. |
-| Race Conditions & Unbounded Seat Holds | `server/security.ts` | 750 | Concurrent checkouts needed explicit atomic seat holds with automatic expiration cleanup and server-side seat release when payments fail or cancel. | High | Fixed | Added `createSeatLock` (5-minute TTL), `releaseSeatLock`, automatic expiration sweeps (`purgeExpiredLocks`), and atomic permanent-plus-locked seat conflict checks returning `409 Conflict`. |
+| Direct Payment-Bypass Endpoints Left Open | `server.ts` | 622 | Legacy `/api/bookings/confirm` and `/api/bookings/direct` HTTP routes could reserve seats without going through Razorpay order verification. | High | Fixed | Disabled both HTTP payment-bypass endpoints (`403 Forbidden`), requiring all online reservations to complete Razorpay Checkout order + signature verification. |
+| Race Conditions & Unbounded Seat Holds | `server/security.ts` | 750 | Concurrent checkouts needed explicit atomic seat holds with automatic expiration cleanup and server-side seat release when payments fail or cancel. | High | Fixed | Added `createSeatLock` (5-minute TTL), `releaseSeatLock`, automatic expiration sweeps (`purgeExpiredLocks`), slot-consistency validation on `lockId`, and atomic conflict checks returning `409 Conflict`. |
 | Missing Customer Authorization on Booking Actions | `server/security.ts` | 1445 | Customer ticket lookups and cancellations lacked verified customer mobile session ownership checks. | High | Fixed | Issued signed `customerSessionToken` on `verifyOtp`, verified Bearer tokens in `requireCustomerAuth`, and enforced constant-time owner `phoneHash` comparison in `cancelBooking` (plus matching owner-only cancellation & `slotSeats` cleanup rules in `firestore.rules`). |
-| Unbounded API & Auth Brute-Force Surface | `server.ts` | 160 | Express auth, OTP, and booking endpoints lacked sliding-window IP rate limiting across HTTP routes. | Medium | Fixed | Added `SlidingWindowRateLimiter` middleware (`authRateLimit`, `otpRateLimit`, `bookingRateLimit`) on authentication, OTP, seat-locking, payment, cancellation, and QR verification routes. |
-| Missing Replay & Tampering Guards on Payment Callbacks & Webhooks | `server/security.ts` | 1000 | Payment verification and Razorpay webhooks needed idempotency tracking, amount-matching against server fare, and raw-body webhook HMAC checks. | High | Fixed | Added `processedPaymentIds` and `processedOrderIds` idempotency maps, server fare-amount validation (`expectedAmountPaise`), and pre-JSON raw-body HMAC verification on `/api/payments/razorpay/webhook`. |
-| Ticket Forgery & Duplicate Entry Scans | `server/security.ts` | 1494 | Digital passes lacked genuine scannable QR verification tokens or single-use redemption state tracking. | Medium | Fixed | Generated server-signed opaque `qrVerificationToken` values encoded into PII-free verification URLs via `qrcode`, and implemented single-use `redeemTicket` (`POST /api/bookings/redeem/:bookingId`) blocking duplicate scans with `409 Conflict`. |
-| Permissive CORS & Unscoped CSP Headers | `server.ts` | 40 | Mutating API endpoints lacked strict origin validation and production CSP headers needed explicit Razorpay Checkout allowlists. | Medium | Fixed | Added `isAllowedOrigin` origin enforcement on `/api/*` (exempting server-to-server webhooks) and updated CSP headers in `server.ts` and `vercel.json` to permit only trusted Firebase, Google, and Razorpay endpoints. |
+| Unbounded API & Spoofable IP Rate-Limit Surface | `server.ts` / `server/rateLimit.ts` | 102 | Express auth, OTP, and booking endpoints needed sliding-window rate limiting immune to spoofed `X-Forwarded-For` client headers. | Medium | Fixed | Added `SlidingWindowRateLimiter` across auth, OTP, booking, and QR verification routes (`qrRateLimit`), and scoped `trust proxy` strictly behind Vercel/explicit proxy deployment flags so direct callers cannot rotate `X-Forwarded-For` to bypass limits. |
+| Missing Replay & Tampering Guards on Payment Callbacks & Webhooks | `server/security.ts` | 1000 | Payment verification and Razorpay webhooks needed idempotency tracking, amount-matching against server fare, and raw-body webhook HMAC checks. | High | Fixed | Added `processedPaymentIds` and `processedOrderIds` idempotency maps, server fare-amount validation (`expectedAmountPaise`), payment-method allowlisting, 10s outbound Razorpay API timeout (`AbortSignal.timeout`), and pre-JSON raw-body HMAC verification on `/api/payments/razorpay/webhook`. |
+| Ticket Forgery, Missing Verification Token & QR PII Exposure | `server/security.ts` / `server.ts` | 638 | Digital passes needed opaque single-use verification tokens, required verification codes on QR lookup, and zero customer PII in public verification payloads. | Medium | Fixed | Enforced required `?code=` verification (`401`/`403`), removed `customerName` from `GET /api/bookings/verify/:bookingId`, propagated `eventDateLabel`, and tracked single-use entry redemption (`409 Conflict` on replay). |
+| Permissive CORS & Frame-Header Conflict | `server.ts` / `vercel.json` | 44 | Origin validation needed a strict allowlist without wildcard preview domains, and `X-Frame-Options: SAMEORIGIN` conflicted with CSP `frame-ancestors`. | Medium | Fixed | Restricted `isAllowedOrigin` to exact host, localhost, AI Studio, and configured `FRONTEND_ORIGIN`/`VERCEL_URL` entries (`403` for untrusted origins), added `Access-Control-Max-Age: 600`, and removed conflicting `X-Frame-Options` from `vercel.json`. |
 | Unvalidated External Poster URLs & Stale UI Locks | `server/listings.ts` | 89 | Optional `posterUrl` inputs needed validation against unsafe schemes or private network addresses, and `VenueBookingView.tsx` appended booked seats instead of replacing released locks. | Medium | Fixed | Added `isPlainRecord` and `validateSafePosterUrl` (blocking non-`https:`, credentials, localhost, and private IP ranges) and updated `VenueBookingView.tsx` to replace `serverBookedIds` authoritatively on SSE/refresh. |
+| WebGL Context Resilience & Memory Leaks | `src/three/VenueViewport.tsx` | 210 | 3D scenes recreated shared geometries inside loops, lacked graceful WebGL failure fallback, and risked seat selection during pinch/drag gestures. | Medium | Fixed | Hoisted shared geometries across cinema/football/basketball builders, deduplicated disposal, wrapped WebGL initialization with `webglcontextlost` recovery and automatic 2D Seat Map fallback, and gated tap-to-select against multi-touch/orbit drag. |
+| Firestore Schema Parity for Event Dates | `firestore.rules` | 85 | `Booking` documents needed strict `eventDateLabel` validation parity across schema, rules, and client writes. | Low | Fixed | Added optional `eventDateLabel` string (`<= 80` chars) and `'razorpay'` payment method allowlist entries across `firebase-blueprint.json`, `firestore.rules`, and `firestoreService.ts`. |
 
 ### Safeguards Verified
 | Area | File | How It's Protected |
@@ -22,103 +25,99 @@
 | Customer Form & Server Input Validation | `src/utils/bookingLogic.ts` | Shared `validateCustomerDetails` strictly validates full name, 10-digit Indian mobile numbers starting `6–9`, and email syntax on both frontend inline forms and backend lock/order creation. |
 | Firestore Access Isolation & Rules | `firestore.rules` | Enforces default-deny (`allow read, write: if false`), verified user/admin checks, owner-isolated booking queries, and owner-only booking cancellations (`paid_test`/`demo` -> `cancelled`) paired with `slotSeats` cleanup. |
 | Client-Side XSS Prevention | `src/components/TicketPassModal.tsx` | Renders ticket details, customer names, and statuses through escaped React JSX bindings and generates QR graphics via `QRCode.toDataURL` with zero PII in the encoded payload. |
-| Single-Run Verification Rules Audit | `package.json` | Read-only dependency audit (`bun audit`) confirmed zero vulnerabilities in direct payment, QR, and web server dependencies (`@grpc/grpc-js@1.9.16` appears only as a server-side transitive dependency under `firebase > @firebase/firestore`, unused by browser clients). |
+| Request Payload Type Checking | `server.ts` | Uses `isPlainObject` checks across mutating JSON handlers to reject malformed array or primitive bodies before reaching business logic. |
 
 ## PoC Verification
 
-### Unverified or Tampered Payment Callback Bypassing Verification
-
+### Unverified or Tampered Payment Callback & Disabled Bypass Endpoints
 #### Summary
 | Field | Value |
 |---|---|
-| Issue Type | Payment Signature Tampering & Amount Manipulation |
+| Issue Type | Payment Signature Tampering, Amount Manipulation & Direct Bypass Attempt |
 | Impact | High |
-| Affected File | `server/security.ts:1000` |
-| Test Scenario | Sending a forged 64-char `razorpaySignature` or tampered `clientAmountPaise: 100` (`₹1`) to `POST /api/payments/razorpay/verify` for an active Razorpay order. |
+| Affected File | `server/security.ts:1000`, `server.ts:622` |
+| Test Scenario | Sending a forged 64-char `razorpaySignature` or tampered `clientAmountPaise: 100` (`₹1`) to `POST /api/payments/razorpay/verify`, or calling legacy `POST /api/bookings/direct` and `POST /api/bookings/confirm`. |
 
 #### How It Was Fixed
-`verifyRazorpayPayment` fetches the server-created `SeatLockRecord`, ignores client pricing when issuing orders, rejects mismatched `clientAmountPaise`, and verifies `${orderId}|${paymentId}` against `RAZORPAY_KEY_SECRET` using HMAC-SHA256 and `crypto.timingSafeEqual`.
+`verifyRazorpayPayment` fetches the server-created `SeatLockRecord`, ignores client pricing when issuing orders, rejects mismatched `clientAmountPaise`, and verifies `${orderId}|${paymentId}` against `RAZORPAY_KEY_SECRET` using HMAC-SHA256 and `crypto.timingSafeEqual`. Legacy `/api/bookings/direct` and `/api/bookings/confirm` endpoints explicitly reject callers with HTTP `403`.
 
 #### Step-by-Step Trace
 | Step | What Happens in the Code | Outcome |
 |---|---|---|
-| 1 | Tampered request arrives at `POST /api/payments/razorpay/verify` in `server.ts:554` | Input enters `securityService.verifyRazorpayPayment` |
-| 2 | Amount tamper hits `Math.round(payload.clientAmountPaise) !== expectedAmountPaise` at `server/security.ts:1061` | Returns HTTP `400 Bad Request` before signature acceptance |
-| 3 | Forged signature hits `!this.safeEqualHex(expectedSig, signature)` at `server/security.ts:1082` | Returns HTTP `401 Unauthorized`; seats remain locked until TTL/release and no ticket is issued |
+| 1 | Direct bypass request hits `POST /api/bookings/direct` or `/api/bookings/confirm` in `server.ts:623` | Immediately returns HTTP `403`; seats remain unbooked |
+| 2 | Amount tamper hits `Math.round(payload.clientAmountPaise) !== expectedAmountPaise` in `server/security.ts` | Returns HTTP `400 Bad Request` before signature acceptance |
+| 3 | Forged signature hits `!this.safeEqualHex(expectedSig, signature)` in `server/security.ts` | Returns HTTP `401 Unauthorized`; no ticket is issued |
 
 #### Conclusion
-**Fix Verified** - Verified programmatically in `server/hackathonFlow.test.ts`; neither forged payment callbacks nor reduced frontend amounts can confirm a booking or issue a `PAID` pass.
+**Fix Verified** - Verified programmatically across all 17 tests in `npx tsx --test src/utils/bookingLogic.test.ts server/listings.test.ts server/security.test.ts server/hackathonFlow.test.ts firestore.rules.test.ts`; neither forged callbacks, reduced amounts, nor legacy bypass calls can confirm bookings.
 
 ---
 
-### Double-Booking Race & Stale Failed/Expired Seat Locks
-
+### Double-Booking Race, Lock Mismatch & Stale Failed/Expired Seat Locks
 #### Summary
 | Field | Value |
 |---|---|
-| Issue Type | Concurrent Seat Selection Conflict & Lock Leak |
+| Issue Type | Concurrent Seat Selection Race, Mismatched Lock & Lock Leak |
 | Impact | High |
 | Affected File | `server/security.ts:750` |
-| Test Scenario | Customer B attempts to lock seat already held in Customer A's active checkout, then attempts re-booking after Customer A's payment fails or lock TTL expires. |
+| Test Scenario | Two concurrent guests race via `Promise.all` for the same seat; a guest attempts to reuse a `lockId` on another slot; or payment fails/expires via TTL. |
 
 #### How It Was Fixed
-`createSeatLock` checks both `bookedSeatsBySlot` and `getActiveLockedSeatIdsForSlot` atomically before issuing a TTL-bounded lock. Failed payments (`payment.failed` webhook or `/api/bookings/release`) and expired TTLs remove the lock immediately and broadcast refreshed seat availability over SSE.
+`createSeatLock` checks both `bookedSeatsBySlot` and `getActiveLockedSeatIdsForSlot` atomically before issuing a TTL-bounded lock. `createRazorpayOrder` verifies `lockId` matches the requested event, venue, and showtime (`400`), while failed payments and TTL expiry remove locks promptly.
 
 #### Step-by-Step Trace
 | Step | What Happens in the Code | Outcome |
 |---|---|---|
-| 1 | Customer A calls `POST /api/payments/razorpay/order` (`server.ts:520`) | Server creates active lock in `this.seatLocks` |
-| 2 | Customer B calls `POST /api/bookings/lock` (`server.ts:488`) for same seat | `validateVenueAndSeats` (`server/security.ts:728`) detects active lock and returns HTTP `409 Conflict` |
-| 3 | `payment.failed` webhook (`server.ts:138`) or TTL expiration (`now > lock.expiresAt`) triggers cleanup | Lock is deleted; subsequent Customer B lock request succeeds with HTTP `201 Created` |
+| 1 | Two concurrent `POST /api/bookings/lock` requests hit `server.ts:504` | Strictly 1 winner receives `201 Created` and 1 conflict receives `409 Conflict` |
+| 2 | Reusing `lockId` against another event/venue/showtime hits `server/security.ts:852` | Returns HTTP `400 Bad Request` |
+| 3 | `payment.failed` webhook or TTL expiration (`now > lock.expiresAt`) triggers cleanup | Lock is deleted; subsequent lock request succeeds with HTTP `201 Created` |
 
 #### Conclusion
-**Fix Verified** - Verified in `server/hackathonFlow.test.ts`; concurrent double-booking is blocked while failed, cancelled, and expired checkouts release seats promptly.
+**Fix Verified** - Verified in `server/hackathonFlow.test.ts`; concurrent double-booking is blocked and cross-slot lock reuse is rejected.
 
 ---
 
-### Cross-User Ticket Cancellation (Broken Object Ownership)
-
+### Cross-User Ticket Cancellation, Non-Spoofable Rate Limiting & Zero-PII QR Verify
 #### Summary
 | Field | Value |
 |---|---|
-| Issue Type | Cross-Account Ticket Cancellation & Missing Ownership Check |
+| Issue Type | Broken Object Ownership, Header-Spoofed Rate-Limit Bypass & QR PII Exposure |
 | Impact | High |
-| Affected File | `server/security.ts:1445` |
-| Test Scenario | Signed-in Customer B sends `POST /api/bookings/:bookingId/cancel` targeting a booking owned by Customer A's mobile number. |
+| Affected File | `server/security.ts:1445`, `server.ts:102`, `server.ts:638` |
+| Test Scenario | Customer B attempts to cancel Customer A's booking; an attacker rotates `X-Forwarded-For` headers against `/api/admin/auth/login`; or a scanner calls `/api/bookings/verify/:bookingId` without `?code=`. |
 
 #### How It Was Fixed
-`requireCustomerAuth` validates the signed customer Bearer token and attaches `phoneHash`, while `cancelBooking` compares `bookingOwnerHash.get(bookingId)` with the caller's `phoneHash` via `safeEqualHex` before allowing cancellation or releasing `bookedSeatsBySlot`.
+`cancelBooking` enforces constant-time `phoneHash` ownership; `trust proxy` is scoped only to explicit proxy/Vercel deployments so direct clients cannot bypass `SlidingWindowRateLimiter` by rotating `X-Forwarded-For`; and `GET /api/bookings/verify/:bookingId` requires `?code=` (`401`/`403`) while omitting `customerName` from the response.
 
 #### Step-by-Step Trace
 | Step | What Happens in the Code | Outcome |
 |---|---|---|
-| 1 | Customer B submits `POST /api/bookings/MRD-XXXXXX/cancel` (`server.ts:464`) | `requireCustomerAuth` extracts Customer B's `phoneHash` |
-| 2 | `cancelBooking` runs `safeEqualHex(ownerHash, phoneHash)` at `server/security.ts:1457` | Mismatch rejects request with HTTP `403 Forbidden`; Customer A's booking and seats remain untouched |
-| 3 | Customer A submits same request with Customer A's Bearer token | Ownership passes (`200 OK`), booking is marked `cancelled`, and seats are deleted from `bookedSeatsBySlot` |
+| 1 | Customer B submits `POST /api/bookings/MRD-XXXXXX/cancel` (`server.ts:480`) | Mismatched `phoneHash` returns HTTP `403 Forbidden` |
+| 2 | Repeated requests with rotating `X-Forwarded-For` headers hit `/api/admin/auth/login` | Rate limiter keys by socket IP and returns HTTP `429 Too Many Requests` |
+| 3 | QR lookup omits `?code=` (`server.ts:638`) or supplies valid code | Missing code returns `401`; valid code returns `200` with `eventDateLabel` and no `customerName` |
 
 #### Conclusion
-**Fix Verified** - Verified in `server/hackathonFlow.test.ts`; only the verified mobile booking owner can cancel tickets and release seats.
+**Fix Verified** - Verified in `server/hackathonFlow.test.ts`.
 
 ---
 
-### Private Network URL Ingestion in Partner Listing Creation
-
+### Strict CORS Policy & Private Network URL Ingestion Guard
 #### Summary
 | Field | Value |
 |---|---|
-| Issue Type | Unsafe External URL / Server-Side Request Target Ingestion |
+| Issue Type | Cross-Origin Access & Unsafe External URL Ingestion |
 | Impact | Medium |
-| Affected File | `server/listings.ts:89` |
-| Test Scenario | Authenticated partner sends `posterUrl: "http://169.254.169.254/latest/meta-data/"` to `POST /api/partner/listings`. |
+| Affected File | `server.ts:44`, `server/listings.ts:89` |
+| Test Scenario | Requests from untrusted `.vercel.app`/`.run.app` origins hit `/api/catalog`, or an authenticated partner sends `posterUrl: "http://169.254.169.254/latest/meta-data/"`. |
 
 #### How It Was Fixed
-Added `validateSafePosterUrl` in `server/listings.ts` requiring either clean local asset paths (`/src/assets/`, `/assets/` without `..`) or public `https://` URLs with no embedded credentials, blocking loopback, link-local (`169.254.0.0/16`), and private IPv4/IPv6 ranges.
+`isAllowedOrigin` permits only the exact request host, localhost, AI Studio, and configured `FRONTEND_ORIGIN`/`VERCEL_URL` origins, while `validateSafePosterUrl` blocks non-`https:`, embedded credentials, loopback, link-local, and private network addresses.
 
 #### Step-by-Step Trace
 | Step | What Happens in the Code | Outcome |
 |---|---|---|
-| 1 | Authenticated request enters `POST /api/partner/listings` (`server.ts:356`) | Dispatched to `listingService.createListing` |
-| 2 | `validateSafePosterUrl` (`server/listings.ts:89`) parses protocol and IP prefix (`169.254.`) | Returns `false` and rejects request with HTTP `400 Bad Request` |
+| 1 | Untrusted origin sends `GET`/`OPTIONS` to `/api/catalog` (`server.ts:129`) | Rejected with HTTP `403 Forbidden` |
+| 2 | Partner listing submits private metadata IP to `POST /api/partner/listings` | `validateSafePosterUrl` rejects request with HTTP `400 Bad Request` |
 
 #### Conclusion
-**Fix Verified** - Verified in `server/hackathonFlow.test.ts`; unsafe schemes and private/metadata network addresses are rejected at listing validation time.
+**Fix Verified** - Verified in `server/hackathonFlow.test.ts`.

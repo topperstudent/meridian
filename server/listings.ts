@@ -537,6 +537,43 @@ export class PartnerListingService {
     };
   }
 
+  public quickPartnerAccess(organizationName?: string): {
+    ok: boolean;
+    status: number;
+    token?: string;
+    session?: PartnerAuthSession;
+    error?: string;
+  } {
+    const rawOrg = typeof organizationName === 'string' ? organizationName.trim() : '';
+    const org = rawOrg.length >= 2 ? rawOrg.slice(0, 64) : 'Meridian Partner Theater';
+    const cleanSlug = slugify(org) || 'partner';
+    const email = `partner+${cleanSlug}@meridian.local`;
+    let rec = this.partnersByEmail.get(email);
+    if (!rec) {
+      rec = {
+        id: `ptr_${cleanSlug}_${crypto.randomBytes(3).toString('hex')}`,
+        organizationName: org,
+        email,
+        passwordHash: this.hashPasswordScrypt(crypto.randomBytes(16).toString('hex')),
+        createdAt: new Date().toISOString(),
+      };
+      this.partnersByEmail.set(email, rec);
+      this.saveToDisk();
+    }
+    const session: PartnerAuthSession = {
+      partnerId: rec.id,
+      organizationName: rec.organizationName,
+      email: rec.email,
+      role: 'partner',
+    };
+    return {
+      ok: true,
+      status: 200,
+      token: this.issueAuthToken(session),
+      session,
+    };
+  }
+
   public getPublicCatalog(): EventItem[] {
     return this.events
       .map((ev) => {

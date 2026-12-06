@@ -47,11 +47,7 @@ export class SlidingWindowRateLimiter {
 }
 
 export function getRequestClientIp(req: Request): string {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.length > 0) {
-    return fwd.split(',')[0].trim();
-  }
-  return req.ip || 'local';
+  return req.ip || req.socket?.remoteAddress || 'local';
 }
 
 export function createRateLimitMiddleware(

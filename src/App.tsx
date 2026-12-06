@@ -26,13 +26,31 @@ import {
   persistFirestoreBooking,
 } from './services/firestoreService';
 import { safeFetchJson } from './utils/apiClient';
-import type { ConfirmedBooking } from './utils/bookingLogic';
+import {
+  detectNearestAreaFromCoords,
+  type ConfirmedBooking,
+} from './utils/bookingLogic';
 
 const VenueBookingView = lazy(() => import('./components/VenueBookingView'));
 const PartnerStudio = lazy(() => import('./components/PartnerStudio'));
 const VenuePickerModal = lazy(() => import('./components/VenuePickerModal'));
 const MyBookingsModal = lazy(() => import('./components/MyBookingsModal'));
 const CustomerAuthModal = lazy(() => import('./components/CustomerAuthModal'));
+const MovieClipModal = lazy(() => import('./components/MovieClipModal'));
+
+const AREA_STORAGE_KEY = 'meridian_area_id_v1';
+
+function readInitialAreaId(): string {
+  try {
+    const saved = window.localStorage.getItem(AREA_STORAGE_KEY);
+    if (saved && AREA_OPTIONS.some((a) => a.id === saved)) {
+      return saved;
+    }
+  } catch {
+    // ignore storage access issues
+  }
+  return AREA_OPTIONS[0].id;
+}
 
 interface ActiveBookingSession {
   event: EventItem;
@@ -59,7 +77,12 @@ export default function App() {
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [appMode, setAppMode] = useState<AppMode>('catalog');
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>('All');
-  const [areaId, setAreaId] = useState<string>(AREA_OPTIONS[0].id);
+  const [areaId, setAreaId] = useState<string>(readInitialAreaId);
+  const [manualAreaPinned, setManualAreaPinned] = useState(false);
+  const [detectingArea, setDetectingArea] = useState(false);
+  const [areaStatusNote, setAreaStatusNote] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState<'nearest' | 'cheapest'>('nearest');
+  const [clipEvent, setClipEvent] = useState<EventItem | null>(null);
   const [pickerEvent, setPickerEvent] = useState<EventItem | null>(null);
   const [activeSession, setActiveSession] = useState<ActiveBookingSession | null>(null);
   const [bookedBySlot, setBookedBySlot] = useState<Map<string, string[]>>(() => new Map());
@@ -73,6 +96,55 @@ export default function App() {
   // Partner / Admin auth token kept strictly in JS memory
   const [partnerToken, setPartnerToken] = useState<string | null>(null);
   const [partnerSession, setPartnerSession] = useState<PartnerSession | null>(null);
+
+  const handleManualAreaChange = useCallback((nextAreaId: string) => {
+    setAreaId(nextAreaId);
+    setManualAreaPinned(true);
+    setAreaStatusNote(null);
+    try {
+      window.localStorage.setItem(AREA_STORAGE_KEY, nextAreaId);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const detectAreaFromBrowser = useCallback(
+    (opts?: { silentOnDeny?: boolean }) => {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        if (!opts?.silentOnDeny) {
+          setAreaStatusNote('GPS unavailable — pick your area above');
+        }
+        return;
+      }
+
+      setDetectingArea(true);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const match = detectNearestAreaFromCoords(
+            pos.coords.latitude,
+            pos.coords.longitude
+          );
+          setAreaId(match.area.id);
+          setManualAreaPinned(false);
+          setAreaStatusNote(`Located: ${match.area.shortLabel}`);
+          try {
+            window.localStorage.setItem(AREA_STORAGE_KEY, match.area.id);
+          } catch {
+            // ignore
+          }
+          setDetectingArea(false);
+        },
+        () => {
+          setDetectingArea(false);
+          if (!opts?.silentOnDeny) {
+            setAreaStatusNote('Location denied — select your area manually');
+          }
+        },
+        { enableHighAccuracy: false, timeout: 6000, maximumAge: 300000 }
+      );
+    },
+    []
+  );
 
   const refreshCatalog = useCallback(async () => {
     setCatalogLoading(true);
@@ -315,7 +387,13 @@ export default function App() {
               activeCategory={activeCategory}
               onSelectCategory={handleSelectCategory}
               areaId={areaId}
-              onChangeArea={setAreaId}
+              onChangeArea={handleManualAreaChange}
+              sortBy={sortBy}
+              onChangeSortBy={setSortBy}
+              onDetectArea={() => detectAreaFromBrowser({ silentOnDeny: false })}
+              detectingArea={detectingArea}
+              areaStatusNote={areaStatusNote}
+              onWatchMovieClip={(ev) => setClipEvent(ev)}
               onOpenVenuePicker={(ev) => setPickerEvent(ev)}
               onOpenPartnerStudio={() => setAppMode('partner')}
             />
@@ -349,6 +427,7 @@ export default function App() {
             customerRawPhone={customerSession?.rawPhone ?? ''}
             onChangeShowtime={handleChangeShowtime}
             onBack={() => setActiveSession(null)}
+            onWatchMovieClip={(ev) => setClipEvent(ev)}
             onBookingConfirmed={handleBookingConfirmed}
             onBookingUpdated={handleBookingUpdated}
             onCancelBooking={handleCancelBooking}
@@ -361,9 +440,30 @@ export default function App() {
           <VenuePickerModal
             event={pickerEvent}
             areaId={areaId}
-            onChangeArea={setAreaId}
+            onChangeArea={handleManualAreaChange}
+            onDetectArea={() => detectAreaFromBrowser({ silentOnDeny: false })}
+            detectingArea={detectingArea}
+            sortBy={sortBy}
+            onChangeSortBy={setSortBy}
             onConfirmVenue={handleConfirmVenue}
             onClose={() => setPickerEvent(null)}
+          />
+        </Suspense>
+      )}
+
+      {clipEvent && (
+        <Suspense fallback={null}>
+          <MovieClipModal
+            event={clipEvent}
+            onClose={() => setClipEvent(null)}
+            onBookMovie={
+              activeSession
+                ? undefined
+                : (ev) => {
+                    setClipEvent(null);
+                    setPickerEvent(ev);
+                  }
+            }
           />
         </Suspense>
       )}
@@ -391,6 +491,9 @@ export default function App() {
             onAuthenticated={(sess) => {
               setCustomerSession(sess);
               void hydrateCustomerBookings(sess.token);
+              if (!manualAreaPinned) {
+                detectAreaFromBrowser({ silentOnDeny: true });
+              }
             }}
           />
         </Suspense>

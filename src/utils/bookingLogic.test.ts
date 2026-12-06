@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import { EVENTS } from '../data/events';
 import {
   calculatePricing,
+  detectNearestAreaFromCoords,
   findBestAvailableSeat,
   formatINR,
   generateBookingId,
   generateVenueSeats,
+  getEventLowestPrice,
   getNearbyVenuesForEvent,
+  sortEventsByArea,
   validateCustomerDetails,
 } from './bookingLogic';
 import { localConfirmDirectBooking } from './localFallback';
@@ -136,4 +139,18 @@ test('localConfirmDirectBooking always marks offline fallback tickets as unverif
   assert.equal(booking.isDemo, true);
   assert.equal(booking.paymentStatus, 'demo');
   assert.match(booking.passSignature ?? '', /^DEMO-/);
+});
+
+test('detectNearestAreaFromCoords matches Bandra, Andheri, Bengaluru, and Delhi coordinates', () => {
+  assert.equal(detectNearestAreaFromCoords(19.06, 72.835).area.id, 'mumbai-bandra');
+  assert.equal(detectNearestAreaFromCoords(19.138, 72.828).area.id, 'mumbai-andheri');
+  assert.equal(detectNearestAreaFromCoords(12.976, 77.64).area.id, 'bengaluru-indiranagar');
+  assert.equal(detectNearestAreaFromCoords(28.53, 77.22).area.id, 'delhi-saket');
+});
+
+test('sortEventsByArea sorts by lowest ticket price when sortBy=cheapest', () => {
+  const sorted = sortEventsByArea(EVENTS, 'mumbai-bandra', 'cheapest');
+  for (let i = 1; i < sorted.length; i++) {
+    assert.ok(getEventLowestPrice(sorted[i - 1]) <= getEventLowestPrice(sorted[i]));
+  }
 });

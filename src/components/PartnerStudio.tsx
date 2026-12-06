@@ -310,13 +310,13 @@ export default function PartnerStudio({
   }, [listings]);
 
   return (
-    <main className="mx-auto max-w-7xl px-4 pb-20 pt-6 sm:px-6 lg:px-8">
-      <div className="mb-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-[#0e1526] px-6 py-5 text-white shadow-lg">
+    <main className="mx-auto max-w-7xl px-3 pb-20 pt-5 sm:px-6 sm:pt-6 lg:px-8">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-[#0e1526] px-4 py-4 text-white shadow-lg sm:mb-8 sm:px-6 sm:py-5">
         <div>
           <p className="text-xs font-semibold tracking-wide text-amber-300">
             Meridian Organizer &amp; Admin Studio
           </p>
-          <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
+          <h1 className="mt-1 font-display text-xl font-bold tracking-tight text-white sm:text-3xl">
             List Theaters, Match Grounds &amp; Tickets
           </h1>
           <p className="mt-1 text-sm text-slate-200">
@@ -328,7 +328,7 @@ export default function PartnerStudio({
         <button
           type="button"
           onClick={onBackToCatalog}
-          className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-xs font-bold text-white whitespace-nowrap hover:bg-white/20 transition-colors cursor-pointer"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-xs font-bold text-white whitespace-nowrap hover:bg-white/20 transition-colors cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Back to User Booking</span>

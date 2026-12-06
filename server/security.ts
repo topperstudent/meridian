@@ -279,7 +279,10 @@ export class BookingSecurityService {
     this.razorpayFetchFn =
       options.razorpayFetch ??
       (async (url, init) => {
-        const res = await fetch(url, init);
+        const res = await fetch(url, {
+          ...init,
+          signal: AbortSignal.timeout(10_000),
+        });
         return {
           ok: res.ok,
           status: res.status,
@@ -846,6 +849,17 @@ export class BookingSecurityService {
           error: 'Seat reservation expired. Please re-select your seats.',
         };
       }
+      if (
+        (payload.eventId && payload.eventId !== existing.eventId) ||
+        (payload.venueId && payload.venueId !== existing.venueId) ||
+        (payload.showtime && payload.showtime !== existing.showtime)
+      ) {
+        return {
+          ok: false,
+          status: 400,
+          error: 'Reservation does not match the selected event, venue, or showtime.',
+        };
+      }
       lock = existing;
     } else {
       const lockRes = this.createSeatLock(payload);
@@ -1100,10 +1114,18 @@ export class BookingSecurityService {
       }
     }
 
+    const allowedMethod =
+      payload.paymentMethod === 'upi' ||
+      payload.paymentMethod === 'card' ||
+      payload.paymentMethod === 'netbanking' ||
+      payload.paymentMethod === 'razorpay'
+        ? payload.paymentMethod
+        : 'razorpay';
+
     return this.commitVerifiedLockBooking(lock, {
       paymentId,
       orderId,
-      paymentMethod: payload.paymentMethod ?? 'razorpay',
+      paymentMethod: allowedMethod,
       paymentStatus: lock.paymentMode === 'razorpay_test' ? 'paid_test' : 'demo',
       isDemo: lock.paymentMode !== 'razorpay_test',
     });
@@ -1403,6 +1425,7 @@ export class BookingSecurityService {
       bookingId,
       eventId: params.event.id,
       eventTitle: params.event.title,
+      eventDateLabel: params.event.dateLabel,
       venueId: params.venue.id,
       venueName: params.venue.name,
       venueAreaTag: params.venue.areaTag,
@@ -1502,7 +1525,10 @@ export class BookingSecurityService {
     if (!booking) {
       return { ok: false, status: 404, error: 'Ticket pass not found.' };
     }
-    if (typeof code === 'string' && code.trim().length > 0 && booking.qrVerificationToken) {
+    if (booking.qrVerificationToken) {
+      if (typeof code !== 'string' || code.trim().length === 0) {
+        return { ok: false, status: 401, error: 'QR verification token is required.' };
+      }
       const a = Buffer.from(code.trim().toUpperCase(), 'utf8');
       const b = Buffer.from(booking.qrVerificationToken, 'utf8');
       if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {

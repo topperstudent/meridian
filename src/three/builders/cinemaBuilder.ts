@@ -125,21 +125,26 @@ export function buildCinemaScene(
     roughness: 0.3,
   });
 
+  const sideWallGeo = new THREE.BoxGeometry(0.6, 11.8, 37);
+  const coveGeo = new THREE.BoxGeometry(0.18, 0.14, 36);
+  const ribGeo = new THREE.BoxGeometry(0.32, 11.4, 0.45);
+  const sconceGeo = new THREE.BoxGeometry(0.14, 1.5, 0.24);
+
   [-11.8, 11.8].forEach((sideX) => {
-    const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.6, 11.8, 37), wallMat);
+    const sideWall = new THREE.Mesh(sideWallGeo, wallMat);
     sideWall.position.set(sideX, 5.9, 2.2);
     root.add(sideWall);
 
-    const coveStrip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 36), coveMat);
+    const coveStrip = new THREE.Mesh(coveGeo, coveMat);
     coveStrip.position.set(sideX + (sideX < 0 ? 0.36 : -0.36), 11.2, 2.2);
     root.add(coveStrip);
 
     for (let z = -11; z <= 16; z += 4.5) {
-      const rib = new THREE.Mesh(new THREE.BoxGeometry(0.32, 11.4, 0.45), ribMat);
+      const rib = new THREE.Mesh(ribGeo, ribMat);
       rib.position.set(sideX + (sideX < 0 ? 0.38 : -0.38), 5.7, z);
       root.add(rib);
 
-      const sconce = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.5, 0.24), sconceMat);
+      const sconce = new THREE.Mesh(sconceGeo, sconceMat);
       sconce.position.set(sideX + (sideX < 0 ? 0.55 : -0.55), 5.2, z);
       root.add(sconce);
     }
@@ -150,13 +155,15 @@ export function buildCinemaScene(
     roughness: 0.85,
     metalness: 0.2,
   });
+  const baffleGeo = new THREE.BoxGeometry(23.2, 0.34, 0.85);
+  const downlightGeo = new THREE.CylinderGeometry(0.14, 0.16, 0.08, 8);
   for (let bz = -13.5; bz <= 10.5; bz += 4.0) {
-    const baffle = new THREE.Mesh(new THREE.BoxGeometry(23.2, 0.34, 0.85), baffleMat);
+    const baffle = new THREE.Mesh(baffleGeo, baffleMat);
     baffle.position.set(0, 11.65, bz);
     root.add(baffle);
 
     [-7.2, 0, 7.2].forEach((lx) => {
-      const downlight = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.08, 8), sconceMat);
+      const downlight = new THREE.Mesh(downlightGeo, sconceMat);
       downlight.position.set(lx, 11.44, bz);
       root.add(downlight);
     });
@@ -172,8 +179,9 @@ export function buildCinemaScene(
     emissiveIntensity: 0.85,
     roughness: 0.25,
   });
+  const exitSignGeo = new THREE.BoxGeometry(0.9, 0.34, 0.14);
   [-10.6, 10.6].forEach((ex) => {
-    const sign = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.34, 0.14), exitMat);
+    const sign = new THREE.Mesh(exitSignGeo, exitMat);
     sign.position.set(ex, 1.65, -13.0);
     root.add(sign);
   });
@@ -247,8 +255,9 @@ export function buildCinemaScene(
     roughness: 0.85,
     metalness: 0.08,
   });
+  const curtainGeo = new THREE.BoxGeometry(1.6, 9.4, 0.8);
   [-10.4, 10.4].forEach((cx) => {
-    const drape = new THREE.Mesh(new THREE.BoxGeometry(1.6, 9.4, 0.8), curtainMat);
+    const drape = new THREE.Mesh(curtainGeo, curtainMat);
     drape.position.set(cx, 4.7, -14.3);
     root.add(drape);
   });
@@ -283,21 +292,23 @@ export function buildCinemaScene(
     emissiveIntensity: 0.9,
     roughness: 0.25,
   });
+  const stepLightGeo = new THREE.BoxGeometry(0.16, 0.06, 0.65);
 
   for (const r of tierHeights) {
     const centerStep = new THREE.Mesh(new THREE.BoxGeometry(10.6, r.h, 2.15), riserMat);
     centerStep.position.set(0, r.y - r.h / 2, r.z - 0.12);
     root.add(centerStep);
 
+    const wingStepGeo = new THREE.BoxGeometry(6.4, r.h, 2.15);
     [-1, 1].forEach((side) => {
-      const wingStep = new THREE.Mesh(new THREE.BoxGeometry(6.4, r.h, 2.15), riserMat);
+      const wingStep = new THREE.Mesh(wingStepGeo, riserMat);
       wingStep.position.set(side * 8.1, r.y - r.h / 2, r.z - 0.65);
       wingStep.rotation.y = side * -0.11;
       root.add(wingStep);
     });
 
     [-4.9, 4.9].forEach((aisleX) => {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.65), stepLightMat);
+      const strip = new THREE.Mesh(stepLightGeo, stepLightMat);
       strip.position.set(aisleX, r.y + 0.02, r.z - aisleX * aisleX * 0.011);
       root.add(strip);
     });

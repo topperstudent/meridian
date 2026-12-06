@@ -4,6 +4,7 @@ import {
   Ban,
   CheckCircle2,
   Download,
+  Printer,
   QrCode,
   ShieldCheck,
   Ticket,
@@ -66,7 +67,7 @@ function getStatusBadgeInfo(booking: ConfirmedBooking): {
   };
 }
 
-function downloadTicketPng(booking: ConfirmedBooking, qrDataUrl: string | null) {
+function downloadTicketPng(booking: ConfirmedBooking, qrDataUrl: string | null, dateLabel: string) {
   const w = 740;
   const h = 460;
   const canvas = document.createElement('canvas');
@@ -93,7 +94,8 @@ function downloadTicketPng(booking: ConfirmedBooking, qrDataUrl: string | null) 
 
   ctx.fillStyle = '#475569';
   ctx.font = '500 16px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(`${booking.venueName}  ·  ${booking.showtime}`, 38, 160);
+  const datePart = dateLabel ? `${dateLabel}  ·  ` : '';
+  ctx.fillText(`${booking.venueName}  ·  ${datePart}${booking.showtime}`.slice(0, 56), 38, 160);
 
   if (booking.customerName) {
     ctx.fillStyle = '#0f172a';
@@ -210,6 +212,19 @@ export default function TicketPassModal({
     };
   }, [qrPayload]);
 
+  const eventDateLabel = useMemo(() => {
+    if (booking.eventDateLabel) return booking.eventDateLabel;
+    return EVENTS.find((e) => e.id === booking.eventId)?.dateLabel ?? '';
+  }, [booking.eventDateLabel, booking.eventId]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   const badge = getStatusBadgeInfo(booking);
   const status = booking.paymentStatus ?? (booking.isDemo ? 'demo' : 'paid_test');
   const canCancel = Boolean(onCancelBooking) && status !== 'cancelled' && status !== 'redeemed';
@@ -281,9 +296,12 @@ export default function TicketPassModal({
       aria-modal="true"
       aria-labelledby="ticket-pass-title"
     >
-      <div className="flex max-h-[94vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-2xl">
+      <div
+        id="printable-ticket-card"
+        className="flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-2xl"
+      >
         {/* Obsidian Ticket Header */}
-        <div className="flex items-center justify-between bg-[#0e1526] px-6 py-4 text-white">
+        <div className="flex items-center justify-between bg-[#0e1526] px-4 py-4 text-white sm:px-6">
           <div className="flex items-center gap-2.5 min-w-0">
             <CheckCircle2 className={`h-5 w-5 shrink-0 ${badge.headerClass}`} aria-hidden="true" />
             <div className="min-w-0">
@@ -300,20 +318,20 @@ export default function TicketPassModal({
             type="button"
             onClick={onClose}
             aria-label="Close ticket"
-            className="rounded-lg border border-white/15 bg-white/8 p-1.5 text-slate-200 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
+            className="no-print inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/8 text-slate-200 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Scrollable Ticket Body */}
-        <div className="light-scroll min-h-0 flex-1 overflow-y-auto px-6 py-5">
-          <div className="flex items-center gap-3.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+        <div className="light-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+          <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
             <img
               src={eventImage}
               alt={booking.eventTitle}
               referrerPolicy="no-referrer"
-              className="h-16 w-20 shrink-0 rounded-lg object-cover"
+              className="h-16 w-16 shrink-0 rounded-lg object-cover sm:w-20"
             />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-rose-600">
@@ -325,7 +343,11 @@ export default function TicketPassModal({
               </p>
               <p className="mt-0.5 text-xs text-slate-600 truncate">
                 {booking.venueName}
-                {booking.venueAreaTag ? ` · ${booking.venueAreaTag}` : ''} · {booking.showtime}
+                {booking.venueAreaTag ? ` · ${booking.venueAreaTag}` : ''}
+              </p>
+              <p className="mt-0.5 font-mono text-[11px] font-semibold text-slate-800 truncate">
+                {eventDateLabel ? `${eventDateLabel} · ` : ''}
+                {booking.showtime}
               </p>
             </div>
           </div>
@@ -439,14 +461,14 @@ export default function TicketPassModal({
 
           {/* Gate Scan Verification & Cancellation Controls */}
           {(canRedeemOnServer || canCancel) && (
-            <div className="mt-4 space-y-2 border-t border-slate-200 pt-3">
+            <div className="no-print mt-4 space-y-2 border-t border-slate-200 pt-3">
               {canRedeemOnServer && (
                 <button
                   type="button"
                   data-testid="redeem-ticket-btn"
                   disabled={actionBusy}
                   onClick={handleGateCheckIn}
-                  className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-900 hover:bg-sky-100 cursor-pointer"
+                  className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-900 hover:bg-sky-100 cursor-pointer"
                 >
                   <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Simulate Gate QR Check-In (Single-Use Redeem)</span>
@@ -459,7 +481,7 @@ export default function TicketPassModal({
                   data-testid="cancel-ticket-prompt-btn"
                   disabled={actionBusy}
                   onClick={() => setConfirmCancel(true)}
-                  className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 cursor-pointer"
+                  className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 cursor-pointer"
                 >
                   <Ban className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Cancel Ticket &amp; Release Seats</span>
@@ -475,7 +497,7 @@ export default function TicketPassModal({
                     <button
                       type="button"
                       onClick={() => setConfirmCancel(false)}
-                      className="flex-1 rounded-lg border border-slate-300 bg-white py-1.5 font-semibold text-slate-700 cursor-pointer"
+                      className="min-h-[38px] flex-1 rounded-lg border border-slate-300 bg-white py-1.5 font-semibold text-slate-700 cursor-pointer"
                     >
                       Keep Ticket
                     </button>
@@ -484,7 +506,7 @@ export default function TicketPassModal({
                       data-testid="confirm-cancel-ticket-btn"
                       disabled={actionBusy}
                       onClick={handleConfirmCancel}
-                      className="flex-1 rounded-lg bg-rose-600 py-1.5 font-bold text-white hover:bg-rose-500 cursor-pointer"
+                      className="min-h-[38px] flex-1 rounded-lg bg-rose-600 py-1.5 font-bold text-white hover:bg-rose-500 cursor-pointer"
                     >
                       {actionBusy ? 'Cancelling...' : 'Yes, Cancel'}
                     </button>
@@ -496,21 +518,30 @@ export default function TicketPassModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="flex gap-2.5 border-t border-slate-200 bg-slate-50 px-6 py-4">
+        <div className="no-print flex flex-wrap gap-2 border-t border-slate-200 bg-slate-50 px-4 pt-3.5 pb-safe sm:px-6 sm:pb-4">
           <button
             type="button"
-            onClick={() => downloadTicketPng(booking, qrDataUrl)}
-            className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white py-2.5 text-sm font-semibold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+            onClick={() => downloadTicketPng(booking, qrDataUrl, eventDateLabel)}
+            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer sm:text-sm"
           >
-            <Download className="h-4 w-4" aria-hidden="true" />
-            <span>Save Ticket</span>
+            <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Save PNG</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer sm:text-sm"
+          >
+            <Printer className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Print</span>
           </button>
 
           <button
             type="button"
             data-testid="modal-done-btn"
             onClick={onClose}
-            className="flex-1 rounded-xl bg-slate-950 py-2.5 text-sm font-bold text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            className="min-h-[44px] flex-1 rounded-xl bg-slate-950 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800 transition-colors cursor-pointer sm:text-sm"
           >
             Done
           </button>

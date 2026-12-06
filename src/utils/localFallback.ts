@@ -174,6 +174,26 @@ export async function localLoginPartner(input: {
   };
 }
 
+export function localQuickPartnerAccess(organizationName?: string): {
+  ok: boolean;
+  token: string;
+  session: PartnerSession;
+} {
+  const cleanOrg = (organizationName || '').trim().slice(0, 64) || 'Meridian Partner Theater';
+  const id = `ptr_local_${cleanOrg.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 20) || 'hub'}`;
+  const session: PartnerSession = {
+    partnerId: id,
+    organizationName: cleanOrg,
+    email: 'partner@meridian.local',
+    role: 'partner',
+  };
+  return {
+    ok: true,
+    token: `${LOCAL_TOKEN_PREFIX}${id}`,
+    session,
+  };
+}
+
 export function localGetListings(session: PartnerSession): ManagedListingView[] {
   const store = readStore();
   return store.customListings
@@ -361,7 +381,8 @@ export function localConfirmDirectBooking(params: {
     params.venueChoice.seatCount
   );
   const byId = new Map(validSeats.map((s) => [s.id, s]));
-  const reserved: SeatData[] = params.selectedSeats.map((s) => {
+  const cappedSeats = params.selectedSeats.slice(0, 10);
+  const reserved: SeatData[] = cappedSeats.map((s) => {
     const authSeat = byId.get(s.id) ?? s;
     return { ...authSeat, status: 'booked' };
   });
@@ -374,6 +395,7 @@ export function localConfirmDirectBooking(params: {
     bookingId: generateBookingId('MRD'),
     eventId: params.event.id,
     eventTitle: params.event.title,
+    eventDateLabel: params.event.dateLabel,
     venueId: params.venueChoice.id,
     venueName: params.venueChoice.name,
     venueAreaTag: params.venueChoice.areaTag,

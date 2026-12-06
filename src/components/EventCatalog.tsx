@@ -3,9 +3,11 @@ import {
   ArrowRight,
   Calendar,
   Film,
+  LocateFixed,
   MapPin,
   Music,
   Navigation,
+  Play,
   Search,
   Trophy,
   X,
@@ -18,10 +20,13 @@ import {
 import {
   formatINR,
   getAreaOption,
+  getEventLowestPrice,
   getNearbyVenuesForEvent,
   sortEventsByArea,
 } from '../utils/bookingLogic';
 import type { CategoryFilter } from './TopNav';
+
+type SportSubFilter = 'All' | 'Football' | 'Basketball';
 
 interface EventCatalogProps {
   events: EventItem[];
@@ -30,6 +35,12 @@ interface EventCatalogProps {
   onSelectCategory: (cat: CategoryFilter) => void;
   areaId: string;
   onChangeArea: (areaId: string) => void;
+  sortBy: 'nearest' | 'cheapest';
+  onChangeSortBy: (sort: 'nearest' | 'cheapest') => void;
+  onDetectArea: () => void;
+  detectingArea?: boolean;
+  areaStatusNote?: string | null;
+  onWatchMovieClip: (event: EventItem) => void;
   onOpenVenuePicker: (event: EventItem) => void;
   onOpenPartnerStudio: () => void;
 }
@@ -41,10 +52,15 @@ const MOBILE_FILTERS: Array<{
 }> = [
   { value: 'All', label: 'All Events', activeClass: 'bg-slate-950 text-white' },
   { value: 'Movies', label: 'Movies', activeClass: 'bg-rose-600 text-white' },
-  { value: 'Football', label: 'Football', activeClass: 'bg-emerald-600 text-white' },
-  { value: 'Basketball', label: 'Basketball', activeClass: 'bg-orange-600 text-white' },
+  { value: 'Sports', label: 'Sports', activeClass: 'bg-emerald-600 text-white' },
   { value: 'Shows', label: 'Shows', activeClass: 'bg-blue-600 text-white' },
 ];
+
+function getDisplayCategoryLabel(category: EventCategory): string {
+  if (category === 'Football') return 'Sports · Football';
+  if (category === 'Basketball') return 'Sports · Basketball';
+  return category;
+}
 
 function CategoryIcon({ category }: { category: EventCategory }) {
   if (category === 'Movies') {
@@ -142,24 +158,34 @@ export default function EventCatalog({
   onSelectCategory,
   areaId,
   onChangeArea,
+  sortBy,
+  onChangeSortBy,
+  onDetectArea,
+  detectingArea = false,
+  areaStatusNote = null,
+  onWatchMovieClip,
   onOpenVenuePicker,
   onOpenPartnerStudio,
 }: EventCatalogProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [sportSubFilter, setSportSubFilter] = useState<SportSubFilter>('All');
   const areaOption = useMemo(() => getAreaOption(areaId), [areaId]);
 
   const orderedEvents = useMemo(
-    () => sortEventsByArea(events, areaId),
-    [events, areaId]
+    () => sortEventsByArea(events, areaId, sortBy),
+    [events, areaId, sortBy]
   );
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const matchesSearch = (ev: EventItem): boolean => {
     if (!normalizedSearch) return true;
+    const sportText =
+      ev.category === 'Football' || ev.category === 'Basketball' ? 'sports' : '';
     if (
       ev.title.toLowerCase().includes(normalizedSearch) ||
       ev.subtitle.toLowerCase().includes(normalizedSearch) ||
       ev.category.toLowerCase().includes(normalizedSearch) ||
+      sportText.includes(normalizedSearch) ||
       ev.city.toLowerCase().includes(normalizedSearch) ||
       ev.metaLine.toLowerCase().includes(normalizedSearch)
     ) {
@@ -179,7 +205,10 @@ export default function EventCatalog({
     : undefined;
 
   const showFeaturedHero =
-    activeCategory === 'All' && normalizedSearch.length === 0 && Boolean(featuredEvent);
+    activeCategory === 'All' &&
+    sortBy === 'nearest' &&
+    normalizedSearch.length === 0 &&
+    Boolean(featuredEvent);
 
   const gridEvents = useMemo(() => {
     const byCat =
@@ -187,9 +216,21 @@ export default function EventCatalog({
         ? showFeaturedHero && featuredEvent
           ? orderedEvents.filter((e) => e.id !== featuredEvent.id)
           : orderedEvents
+        : activeCategory === 'Sports'
+        ? orderedEvents.filter((e) => {
+            if (e.category !== 'Football' && e.category !== 'Basketball') return false;
+            return sportSubFilter === 'All' ? true : e.category === sportSubFilter;
+          })
         : orderedEvents.filter((e) => e.category === activeCategory);
     return normalizedSearch ? byCat.filter(matchesSearch) : byCat;
-  }, [activeCategory, featuredEvent, normalizedSearch, orderedEvents, showFeaturedHero]);
+  }, [
+    activeCategory,
+    featuredEvent,
+    normalizedSearch,
+    orderedEvents,
+    showFeaturedHero,
+    sportSubFilter,
+  ]);
 
   const gridColsClass =
     gridEvents.length === 1
@@ -199,16 +240,16 @@ export default function EventCatalog({
       : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3';
 
   return (
-    <div className="relative">
+    <div className="relative overflow-x-hidden">
       {/* Subtle Multi-Hue Daylight Atmospheric Wash */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-x-0 top-16 h-[360px] bg-[radial-gradient(ellipse_80%_65%_at_20%_-10%,rgba(225,29,72,0.08),transparent_55%),radial-gradient(ellipse_70%_60%_at_80%_-10%,rgba(37,99,235,0.08),transparent_55%)]"
       />
 
-      <main className="relative mx-auto max-w-7xl px-4 pb-20 pt-5 sm:px-6 sm:pt-7 lg:px-8">
+      <main className="relative mx-auto max-w-7xl px-3 pb-20 pt-4 sm:px-6 sm:pt-7 lg:px-8">
         {/* Mobile Category Tabs + Crisp White Area Bar + Search Input */}
-        <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-2 overflow-x-auto pb-1 md:hidden">
             {MOBILE_FILTERS.map((f) => {
               const isActive = activeCategory === f.value;
@@ -237,62 +278,150 @@ export default function EventCatalog({
             </button>
           </div>
 
-          {/* Neighborhood / City Area Bar */}
-          <div className="flex items-center gap-2 overflow-x-auto rounded-2xl border border-slate-200/90 bg-white px-3 py-2 shadow-xs sm:px-4">
-            <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-slate-700">
-              <Navigation className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
-              <span>Your Area:</span>
-            </span>
-            <div className="flex items-center gap-1.5">
-              {AREA_OPTIONS.map((area) => {
-                const active = area.id === areaId;
-                return (
-                  <button
-                    key={area.id}
-                    type="button"
-                    data-testid={`area-btn-${area.id}`}
-                    onClick={() => onChangeArea(area.id)}
-                    aria-pressed={active}
-                    className={`min-h-[36px] shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-slate-950 text-white shadow-xs'
-                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950'
-                    }`}
-                  >
-                    {area.shortLabel}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Event & Venue Search */}
-          <div className="relative w-full lg:w-72">
-            <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              data-testid="catalog-search-input"
-              aria-label="Search movies, matches, concerts, or venues"
-              placeholder="Search movie, team, or venue..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="min-h-[44px] w-full rounded-2xl border border-slate-200/90 bg-white pl-10 pr-9 text-sm text-slate-950 shadow-xs placeholder:text-slate-400 focus:border-slate-950 focus:outline-none"
-            />
-            {searchQuery.length > 0 && (
+          {/* Neighborhood / City Area Bar + Auto-Detect + Sort */}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:flex-wrap">
+            <div className="flex items-center gap-2 overflow-x-auto rounded-2xl border border-slate-200/90 bg-white px-3 py-2 shadow-xs sm:px-4">
+              <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-slate-700">
+                <Navigation className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
+                <span>Area:</span>
+              </span>
               <button
                 type="button"
-                aria-label="Clear search"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                data-testid="detect-area-btn"
+                onClick={onDetectArea}
+                disabled={detectingArea}
+                title="Detect nearest neighborhood using browser location"
+                className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-800 whitespace-nowrap hover:bg-rose-100 disabled:opacity-60 cursor-pointer"
               >
-                <X className="h-3.5 w-3.5" />
+                <LocateFixed className={`h-3.5 w-3.5 ${detectingArea ? 'animate-spin' : ''}`} aria-hidden="true" />
+                <span>{detectingArea ? 'Locating...' : 'Detect'}</span>
               </button>
+              <div className="flex items-center gap-1.5">
+                {AREA_OPTIONS.map((area) => {
+                  const active = area.id === areaId;
+                  return (
+                    <button
+                      key={area.id}
+                      type="button"
+                      data-testid={`area-btn-${area.id}`}
+                      onClick={() => onChangeArea(area.id)}
+                      aria-pressed={active}
+                      className={`min-h-[40px] shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-slate-950 text-white shadow-xs'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950'
+                      }`}
+                    >
+                      {area.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {areaStatusNote && (
+              <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
+                {areaStatusNote}
+              </span>
             )}
           </div>
+
+          {/* Sort + Event & Venue Search */}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div
+              role="group"
+              aria-label="Sort events"
+              className="inline-flex shrink-0 items-center rounded-2xl border border-slate-200/90 bg-white p-1 shadow-xs"
+            >
+              <button
+                type="button"
+                data-testid="sort-nearest-btn"
+                onClick={() => onChangeSortBy('nearest')}
+                aria-pressed={sortBy === 'nearest'}
+                className={`min-h-[36px] rounded-xl px-3 py-1 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                  sortBy === 'nearest' ? 'bg-slate-950 text-white' : 'text-slate-600 hover:text-slate-950'
+                }`}
+              >
+                Nearest
+              </button>
+              <button
+                type="button"
+                data-testid="sort-cheapest-btn"
+                onClick={() => onChangeSortBy('cheapest')}
+                aria-pressed={sortBy === 'cheapest'}
+                className={`min-h-[36px] rounded-xl px-3 py-1 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                  sortBy === 'cheapest' ? 'bg-emerald-700 text-white' : 'text-slate-600 hover:text-slate-950'
+                }`}
+              >
+                Cheapest
+              </button>
+            </div>
+
+            <div className="relative w-full lg:w-64">
+              <Search
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                data-testid="catalog-search-input"
+                aria-label="Search movies, matches, concerts, or venues"
+                placeholder="Search movie, team, or venue..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="min-h-[44px] w-full rounded-2xl border border-slate-200/90 bg-white pl-10 pr-10 text-base text-slate-950 shadow-xs placeholder:text-slate-400 focus:border-slate-950 focus:outline-none sm:text-sm"
+              />
+              {searchQuery.length > 0 && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
+
+        {/* Sport Differentiation Sub-Filters when Sports is Active */}
+        {activeCategory === 'Sports' && (
+          <div
+            data-testid="sports-subfilter-bar"
+            className="mb-6 flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 shadow-xs"
+          >
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700">
+              <Trophy className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+              <span>Choose Sport:</span>
+            </span>
+            {(
+              [
+                { id: 'All', label: 'All Sports', activeClass: 'bg-slate-950 text-white' },
+                { id: 'Football', label: 'Football (Pitch)', activeClass: 'bg-emerald-600 text-white' },
+                { id: 'Basketball', label: 'Basketball (Court)', activeClass: 'bg-orange-600 text-white' },
+              ] as const
+            ).map((sub) => {
+              const active = sportSubFilter === sub.id;
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  data-testid={`sport-subfilter-${sub.id.toLowerCase()}`}
+                  onClick={() => setSportSubFilter(sub.id)}
+                  aria-pressed={active}
+                  className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? `${sub.activeClass} shadow-xs`
+                      : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* High-Contrast Dark Obsidian Hero Showcase on All Events */}
         {showFeaturedHero && featuredEvent && (
@@ -317,7 +446,7 @@ export default function EventCatalog({
                 />
               </div>
 
-              <div className="relative flex flex-col justify-between p-5 sm:p-8 lg:col-span-5 lg:p-10">
+              <div className="relative flex flex-col justify-between p-4 sm:p-8 lg:col-span-5 lg:p-10">
                 <div>
                   <div className="flex items-center gap-2 text-xs font-semibold tracking-wide text-amber-300">
                     <Film className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
@@ -327,7 +456,7 @@ export default function EventCatalog({
                     </span>
                   </div>
 
-                  <h1 className="mt-2.5 font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
+                  <h1 className="mt-2.5 font-display text-2xl font-bold tracking-tight text-white sm:text-4xl">
                     {featuredEvent.title}
                   </h1>
                   <p className="mt-2 text-sm leading-relaxed text-slate-200">
@@ -350,28 +479,44 @@ export default function EventCatalog({
                     )}
                     <div className="flex items-center gap-2 text-slate-300">
                       <Calendar className="h-3.5 w-3.5 text-slate-300 shrink-0" aria-hidden="true" />
-                      <span>{featuredEvent.metaLine}</span>
+                      <span>
+                        {featuredEvent.dateLabel} · {featuredEvent.metaLine}
+                      </span>
                     </div>
                   </div>
                 </div>
 
-                <div className="mt-7 flex flex-wrap items-center justify-between gap-4 border-t border-white/15 pt-5">
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-white/15 pt-5">
                   <div>
                     <span className="block text-xs text-slate-300">Tickets from</span>
                     <span className="font-mono text-xl font-bold text-white tabular-nums">
-                      {formatINR(featuredEvent.startingPrice)}
+                      {formatINR(getEventLowestPrice(featuredEvent))}
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    data-testid={`select-event-${featuredEvent.id}`}
-                    onClick={() => onOpenVenuePicker(featuredEvent)}
-                    className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-rose-600 px-5 py-3 text-sm font-bold text-white whitespace-nowrap shadow-md hover:bg-rose-500 active:scale-[0.99] transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                  >
-                    <span>Find Nearby Theaters</span>
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {featuredEvent.venueType === 'cinema' && (
+                      <button
+                        type="button"
+                        data-testid={`watch-clip-${featuredEvent.id}`}
+                        onClick={() => onWatchMovieClip(featuredEvent)}
+                        className="inline-flex min-h-[48px] items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-4 py-3 text-sm font-bold text-white whitespace-nowrap hover:bg-white/20 transition-colors cursor-pointer"
+                      >
+                        <Play className="h-4 w-4 text-amber-300" aria-hidden="true" />
+                        <span>Watch Clip</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      data-testid={`select-event-${featuredEvent.id}`}
+                      onClick={() => onOpenVenuePicker(featuredEvent)}
+                      className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-rose-600 px-5 py-3 text-sm font-bold text-white whitespace-nowrap shadow-md hover:bg-rose-500 active:scale-[0.99] transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                    >
+                      <span>Find Nearby Theaters</span>
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -381,7 +526,7 @@ export default function EventCatalog({
         {/* Crisp Light Editorial Events Grid */}
         <section aria-labelledby="catalog-heading">
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <h2
                 id="catalog-heading"
                 className="font-display text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl"
@@ -390,10 +535,12 @@ export default function EventCatalog({
                   ? `Search Results for "${searchQuery.trim()}"`
                   : activeCategory === 'All'
                   ? `Showing Near ${areaOption.shortLabel}`
+                  : activeCategory === 'Sports' && sportSubFilter !== 'All'
+                  ? `${sportSubFilter} Near ${areaOption.shortLabel}`
                   : `${activeCategory} Near ${areaOption.shortLabel}`}
               </h2>
               <p className="mt-1 text-sm text-slate-600">
-                Choose a theater, match ground, or live arena nearby to explore its 3D interior &amp; human-eye seat view.
+                1. Pick a venue &amp; showtime · 2. Choose seats in 3D or 2D · 3. Pay in Test Mode for an instant QR pass.
               </p>
             </div>
             <span className="font-mono text-xs font-semibold text-slate-700 tabular-nums">
@@ -433,13 +580,13 @@ export default function EventCatalog({
                   setSearchQuery('');
                   onSelectCategory('All');
                 }}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-slate-950 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
+                className="mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-slate-950 px-5 py-2.5 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
               >
                 Reset Filters
               </button>
             </div>
           ) : (
-          <div className={`grid gap-6 ${gridColsClass}`}>
+          <div className={`grid gap-5 sm:gap-6 ${gridColsClass}`}>
             {gridEvents.map((event) => {
               const nearest = getNearbyVenuesForEvent(event, areaId)[0];
               const style = getCategoryStyle(event.category);
@@ -465,7 +612,7 @@ export default function EventCatalog({
                 <article
                   key={event.id}
                   data-testid={`event-card-${event.id}`}
-                  className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+                  className="group min-w-0 flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
                 >
                   <div className={`h-1 w-full ${style.topStripe}`} />
                   <div className="relative overflow-hidden bg-slate-900">
@@ -482,16 +629,28 @@ export default function EventCatalog({
                     />
                     <div className="absolute bottom-3 left-4 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-white">
                       <CategoryIcon category={event.category} />
-                      <span>{event.category}</span>
+                      <span>{getDisplayCategoryLabel(event.category)}</span>
                       <span aria-hidden="true" className="text-slate-300">·</span>
                       <span className="text-slate-100 font-medium">
                         {event.venues.length}{' '}
                         {event.venues.length === 1 ? nounSingular : nounPlural}
                       </span>
                     </div>
+
+                    {event.venueType === 'cinema' && (
+                      <button
+                        type="button"
+                        data-testid={`watch-clip-${event.id}`}
+                        onClick={() => onWatchMovieClip(event)}
+                        className="absolute right-3 top-3 inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-white/25 bg-slate-950/80 px-3 py-1.5 text-xs font-bold text-white backdrop-blur-xs hover:bg-rose-600 transition-colors cursor-pointer"
+                      >
+                        <Play className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                        <span>Watch Clip</span>
+                      </button>
+                    )}
                   </div>
 
-                  <div className="flex flex-1 flex-col justify-between p-5">
+                  <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
                     <div>
                       <h3 className="font-display text-xl font-bold tracking-tight text-slate-950">
                         {event.title}
@@ -528,7 +687,7 @@ export default function EventCatalog({
                           From
                         </span>
                         <span className="font-mono text-lg font-bold text-slate-950 tabular-nums">
-                          {formatINR(event.startingPrice)}
+                          {formatINR(getEventLowestPrice(event))}
                         </span>
                       </div>
 

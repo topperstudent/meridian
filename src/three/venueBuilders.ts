@@ -36,6 +36,10 @@ function disposeSceneResources(
   baseDispose: () => void
 ) {
   baseDispose();
+  const disposedGeos = new Set<THREE.BufferGeometry>();
+  const disposedMats = new Set<THREE.Material>();
+  const disposedTex = new Set<THREE.Texture>();
+
   for (const item of disposables) {
     try {
       item.dispose();
@@ -46,7 +50,8 @@ function disposeSceneResources(
   const textureProps = ['map', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'alphaMap'] as const;
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
-    if (mesh.geometry && typeof mesh.geometry.dispose === 'function') {
+    if (mesh.geometry && typeof mesh.geometry.dispose === 'function' && !disposedGeos.has(mesh.geometry)) {
+      disposedGeos.add(mesh.geometry);
       mesh.geometry.dispose();
     }
     const mats = Array.isArray(mesh.material)
@@ -55,11 +60,14 @@ function disposeSceneResources(
       ? [mesh.material]
       : [];
     for (const mat of mats) {
+      if (disposedMats.has(mat)) continue;
+      disposedMats.add(mat);
       const matRecord = mat as unknown as Record<string, unknown>;
       for (const prop of textureProps) {
-        const tex = matRecord[prop];
-        if (tex && typeof (tex as THREE.Texture).dispose === 'function') {
-          (tex as THREE.Texture).dispose();
+        const tex = matRecord[prop] as THREE.Texture | undefined;
+        if (tex && typeof tex.dispose === 'function' && !disposedTex.has(tex)) {
+          disposedTex.add(tex);
+          tex.dispose();
         }
       }
       if (typeof mat.dispose === 'function') {

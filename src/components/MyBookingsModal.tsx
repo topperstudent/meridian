@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ShieldCheck, Smartphone, Ticket, X } from 'lucide-react';
 import { formatINR, type ConfirmedBooking } from '../utils/bookingLogic';
 import TicketPassModal from './TicketPassModal';
@@ -38,11 +38,20 @@ export default function MyBookingsModal({
 }: MyBookingsModalProps) {
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
 
-  if (!isOpen) return null;
-
   const selectedTicket = selectedBookingId
     ? bookings.find((b) => b.bookingId === selectedBookingId) ?? null
     : null;
+
+  useEffect(() => {
+    if (!isOpen || selectedTicket) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, selectedTicket, onClose]);
+
+  if (!isOpen) return null;
 
   if (selectedTicket) {
     return (
@@ -64,10 +73,10 @@ export default function MyBookingsModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-2xl"
+        className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between bg-[#0e1526] px-6 py-4 text-white">
+        <div className="flex items-center justify-between bg-[#0e1526] px-4 py-4 text-white sm:px-6">
           <div className="flex items-center gap-2.5">
             <Ticket className="h-5 w-5 text-amber-400" aria-hidden="true" />
             <div>
@@ -85,20 +94,20 @@ export default function MyBookingsModal({
             type="button"
             onClick={onClose}
             aria-label="Close bookings"
-            className="rounded-lg border border-white/15 bg-white/8 p-1.5 text-slate-200 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/8 text-slate-200 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="light-scroll max-h-[65vh] overflow-y-auto px-6 py-5">
+        <div className="light-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           {!customerMaskedPhone && (
-            <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
               <span>Sign in with your mobile number (screen OTP) to sync or cancel tickets.</span>
               <button
                 type="button"
                 onClick={onOpenCustomerLogin}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-950 px-3 py-1.5 font-bold text-white hover:bg-slate-800 cursor-pointer"
+                className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-lg bg-slate-950 px-3 py-1.5 font-bold text-white hover:bg-slate-800 cursor-pointer"
               >
                 <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Sign In</span>
@@ -120,7 +129,7 @@ export default function MyBookingsModal({
                 return (
                   <li
                     key={b.bookingId}
-                    className="rounded-xl border border-slate-200 bg-slate-50 p-4"
+                    className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:p-4"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
@@ -132,7 +141,8 @@ export default function MyBookingsModal({
                         </h3>
                         <p className="mt-0.5 text-xs text-slate-600">
                           {b.venueName}
-                          {b.venueAreaTag ? ` · ${b.venueAreaTag}` : ''} · {b.showtime}
+                          {b.venueAreaTag ? ` · ${b.venueAreaTag}` : ''}
+                          {b.eventDateLabel ? ` · ${b.eventDateLabel}` : ''} · {b.showtime}
                         </p>
                         {(b.customerName || b.verifiedPhoneMasked) && (
                           <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
@@ -149,7 +159,7 @@ export default function MyBookingsModal({
                       </span>
                     </div>
 
-                    <div className="mt-3 flex items-center justify-between gap-3 border-t border-slate-200 pt-2.5 text-xs text-slate-700">
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-2.5 text-xs text-slate-700">
                       <span>
                         Seats:{' '}
                         <span className="font-mono font-bold text-slate-950">
@@ -160,7 +170,7 @@ export default function MyBookingsModal({
                         type="button"
                         data-testid={`view-ticket-${b.bookingId}`}
                         onClick={() => setSelectedBookingId(b.bookingId)}
-                        className="rounded-lg bg-slate-950 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                        className="min-h-[38px] rounded-lg bg-slate-950 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 transition-colors cursor-pointer"
                       >
                         View E-Ticket
                       </button>
@@ -172,11 +182,11 @@ export default function MyBookingsModal({
           )}
         </div>
 
-        <div className="border-t border-slate-200 bg-slate-50 px-6 py-4">
+        <div className="border-t border-slate-200 bg-slate-50 px-4 pt-3.5 pb-safe sm:px-6 sm:pb-4">
           <button
             type="button"
             onClick={onClose}
-            className="w-full rounded-xl border border-slate-300 bg-white py-2.5 text-sm font-semibold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+            className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white py-2.5 text-sm font-semibold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
           >
             Close
           </button>

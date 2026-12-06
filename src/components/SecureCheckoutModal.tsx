@@ -169,6 +169,25 @@ export default function SecureCheckoutModal({
     return () => window.clearInterval(id);
   }, [activeOrder, step, onSlotRefreshNeeded]);
 
+  const handleCloseSafe = useCallback(async () => {
+    if (activeOrder?.lockId) {
+      await releaseActiveLock(activeOrder.lockId);
+      setActiveOrder(null);
+    }
+    onClose();
+  }, [activeOrder?.lockId, releaseActiveLock, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) {
+        void handleCloseSafe();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, busy, handleCloseSafe]);
+
   if (!isOpen) return null;
 
   const venueShortName = venueChoice.name.split('·')[0].trim();
@@ -177,14 +196,6 @@ export default function SecureCheckoutModal({
     const check = validateCustomerDetails(next);
     setFieldErrors(check.errors);
     return check;
-  };
-
-  const handleCloseSafe = async () => {
-    if (activeOrder?.lockId) {
-      await releaseActiveLock(activeOrder.lockId);
-      setActiveOrder(null);
-    }
-    onClose();
   };
 
   const verifyPaymentWithServer = async (
@@ -482,13 +493,13 @@ export default function SecureCheckoutModal({
       aria-modal="true"
       aria-labelledby="checkout-modal-title"
     >
-      <div className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-2xl">
+      <div className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-2xl">
         {/* Obsidian Checkout Header */}
-        <div className="bg-[#0e1526] px-6 py-4 text-white">
+        <div className="bg-[#0e1526] px-4 py-4 text-white sm:px-6">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h3 id="checkout-modal-title" className="font-display text-lg font-bold text-white">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 id="checkout-modal-title" className="font-display text-base font-bold text-white sm:text-lg">
                   {step === 'sandbox_pay'
                     ? 'Razorpay Checkout · TEST MODE'
                     : step === 'failed'
@@ -500,14 +511,14 @@ export default function SecureCheckoutModal({
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-slate-300 truncate">
-                {event.title} · {venueShortName} · {showtime}
+                {event.title} · {venueShortName} · {event.dateLabel} · {showtime}
               </p>
             </div>
             <button
               type="button"
               onClick={handleCloseSafe}
               aria-label="Close checkout"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/8 text-slate-200 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/8 text-slate-200 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -515,10 +526,10 @@ export default function SecureCheckoutModal({
         </div>
 
         {/* Scrollable Body */}
-        <div className="light-scroll min-h-0 flex-1 overflow-y-auto px-6 py-5">
-          {/* Complete Booking Summary with Individual Seat Prices */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-            <div className="flex items-center justify-between">
+        <div className="light-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+          {/* Complete Booking Summary with Date & Individual Seat Prices */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:p-4">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
                 Booking Summary ({selectedSeats.length}{' '}
                 {selectedSeats.length === 1 ? 'seat' : 'seats'})
@@ -529,6 +540,19 @@ export default function SecureCheckoutModal({
                   Hold {formatCountdown(remainingSeconds)}
                 </span>
               )}
+            </div>
+
+            <div className="mt-2 grid grid-cols-1 gap-0.5 text-xs text-slate-700 sm:grid-cols-2">
+              <p className="truncate">
+                <span className="text-slate-500">Venue:</span>{' '}
+                <strong className="text-slate-900">{venueChoice.name}</strong>
+              </p>
+              <p className="truncate">
+                <span className="text-slate-500">Date &amp; Time:</span>{' '}
+                <strong className="text-slate-900">
+                  {event.dateLabel} · {showtime}
+                </strong>
+              </p>
             </div>
 
             <ul className="mt-2.5 divide-y divide-slate-200/80 text-xs">
@@ -592,6 +616,8 @@ export default function SecureCheckoutModal({
                   type="text"
                   autoComplete="name"
                   required
+                  aria-invalid={Boolean(fieldErrors.fullName)}
+                  aria-describedby={fieldErrors.fullName ? 'error-fullname' : undefined}
                   placeholder="e.g. Aarav Sharma"
                   value={fullName}
                   onChange={(e) => {
@@ -604,10 +630,10 @@ export default function SecureCheckoutModal({
                     runLiveValidation();
                   }}
                   disabled={busy}
-                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-950 placeholder:text-slate-400 focus:border-slate-950 focus:outline-none"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base font-medium text-slate-950 placeholder:text-slate-400 focus:border-slate-950 focus:outline-none sm:text-sm"
                 />
                 {fieldErrors.fullName && (
-                  <p data-testid="error-fullname" className="mt-1 text-xs font-medium text-rose-700">
+                  <p id="error-fullname" data-testid="error-fullname" className="mt-1 text-xs font-medium text-rose-700">
                     {fieldErrors.fullName}
                   </p>
                 )}
@@ -628,6 +654,8 @@ export default function SecureCheckoutModal({
                   inputMode="tel"
                   autoComplete="tel"
                   required
+                  aria-invalid={Boolean(fieldErrors.mobile)}
+                  aria-describedby={fieldErrors.mobile ? 'error-phone' : undefined}
                   placeholder="e.g. 9876543210 or +91 9876543210"
                   value={phone}
                   onChange={(e) => {
@@ -640,10 +668,10 @@ export default function SecureCheckoutModal({
                     runLiveValidation();
                   }}
                   disabled={busy}
-                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-950 placeholder:text-slate-400 focus:border-slate-950 focus:outline-none"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base font-medium text-slate-950 placeholder:text-slate-400 focus:border-slate-950 focus:outline-none sm:text-sm"
                 />
                 {fieldErrors.mobile && (
-                  <p data-testid="error-phone" className="mt-1 text-xs font-medium text-rose-700">
+                  <p id="error-phone" data-testid="error-phone" className="mt-1 text-xs font-medium text-rose-700">
                     {fieldErrors.mobile}
                   </p>
                 )}
@@ -663,6 +691,8 @@ export default function SecureCheckoutModal({
                   type="email"
                   autoComplete="email"
                   required
+                  aria-invalid={Boolean(fieldErrors.email)}
+                  aria-describedby={fieldErrors.email ? 'error-email' : undefined}
                   placeholder="e.g. aarav@example.com"
                   value={email}
                   onChange={(e) => {
@@ -675,10 +705,10 @@ export default function SecureCheckoutModal({
                     runLiveValidation();
                   }}
                   disabled={busy}
-                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-950 placeholder:text-slate-400 focus:border-slate-950 focus:outline-none"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base font-medium text-slate-950 placeholder:text-slate-400 focus:border-slate-950 focus:outline-none sm:text-sm"
                 />
                 {fieldErrors.email && (
-                  <p data-testid="error-email" className="mt-1 text-xs font-medium text-rose-700">
+                  <p id="error-email" data-testid="error-email" className="mt-1 text-xs font-medium text-rose-700">
                     {fieldErrors.email}
                   </p>
                 )}
@@ -780,13 +810,13 @@ export default function SecureCheckoutModal({
         </div>
 
         {/* Sticky Footer */}
-        <div className="flex gap-2.5 border-t border-slate-200 bg-slate-50 px-6 py-4">
+        <div className="flex gap-2 border-t border-slate-200 bg-slate-50 px-4 pt-3.5 pb-safe sm:gap-2.5 sm:px-6 sm:pb-4">
           {step === 'details' && (
             <>
               <button
                 type="button"
                 onClick={handleCloseSafe}
-                className="min-h-[46px] rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                className="min-h-[46px] shrink-0 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
               >
                 Back
               </button>
@@ -795,13 +825,13 @@ export default function SecureCheckoutModal({
                 form="customer-checkout-form"
                 data-testid="payment-done-btn"
                 disabled={busy}
-                className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-rose-600 py-3 text-sm font-bold text-white hover:bg-rose-500 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 active:scale-[0.99] transition-all cursor-pointer"
+                className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-rose-600 px-3 py-3 text-xs font-bold text-white hover:bg-rose-500 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 active:scale-[0.99] transition-all cursor-pointer sm:text-sm"
               >
-                <CreditCard className="h-4 w-4" aria-hidden="true" />
-                <span>
+                <CreditCard className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">
                   {busy
-                    ? 'Locking Seats & Creating Order...'
-                    : `Pay ${formatINR(pricing.total)} · Razorpay (TEST MODE)`}
+                    ? 'Locking Seats...'
+                    : `Pay ${formatINR(pricing.total)} · Razorpay (TEST)`}
                 </span>
               </button>
             </>
