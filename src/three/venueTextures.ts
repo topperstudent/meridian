@@ -1,0 +1,556 @@
+import * as THREE from 'three';
+
+function drawCinemaBackdrop(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  title: string,
+  primaryHex: string,
+  secondaryHex: string,
+  label: string
+) {
+  const bg = ctx.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, '#09060d');
+  bg.addColorStop(0.5, '#1d0d16');
+  bg.addColorStop(1, '#080b14');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  const glow = ctx.createRadialGradient(w * 0.5, h * 0.46, 30, w * 0.5, h * 0.46, w * 0.45);
+  glow.addColorStop(0, primaryHex + 'd0');
+  glow.addColorStop(0.4, secondaryHex + '55');
+  glow.addColorStop(1, 'rgba(7, 10, 18, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, w, h);
+
+  const flare = ctx.createLinearGradient(w * 0.08, h * 0.46, w * 0.92, h * 0.46);
+  flare.addColorStop(0, 'rgba(255,255,255,0)');
+  flare.addColorStop(0.5, 'rgba(255,244,214,0.72)');
+  flare.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = flare;
+  ctx.fillRect(w * 0.08, h * 0.46 - 2, w * 0.84, 4);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+  ctx.font = `700 ${Math.round(w * 0.068)}px Outfit, system-ui, sans-serif`;
+  ctx.fillText(title.toUpperCase(), w * 0.5, h * 0.44);
+
+  ctx.fillStyle = 'rgba(255, 232, 185, 0.88)';
+  ctx.font = `600 ${Math.round(w * 0.022)}px "JetBrains Mono", monospace`;
+  ctx.fillText(label, w * 0.5, h * 0.58);
+}
+
+export function createCinemaScreenTexture(
+  title: string,
+  primaryHex: string,
+  secondaryHex: string,
+  label: string,
+  maxAnisotropy: number,
+  posterUrl?: string,
+  onImageLoaded?: () => void
+): THREE.CanvasTexture {
+  const w = 2048;
+  const h = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  drawCinemaBackdrop(ctx, w, h, title, primaryHex, secondaryHex, label);
+
+  ctx.fillStyle = '#040509';
+  ctx.fillRect(0, 0, w, 76);
+  ctx.fillRect(0, h - 76, w, 76);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+
+  if (posterUrl) {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      ctx.fillStyle = '#05060b';
+      ctx.fillRect(0, 0, w, h);
+
+      const innerH = h - 152;
+      const scale = Math.max(w / img.width, innerH / img.height);
+      const drawW = img.width * scale;
+      const drawH = img.height * scale;
+      const dx = (w - drawW) * 0.5;
+      const dy = 76 + (innerH - drawH) * 0.5;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 76, w, innerH);
+      ctx.clip();
+      ctx.drawImage(img, dx, dy, drawW, drawH);
+
+      const vig = ctx.createLinearGradient(0, 76, 0, h - 76);
+      vig.addColorStop(0, 'rgba(5,6,11,0.34)');
+      vig.addColorStop(0.55, 'rgba(5,6,11,0.1)');
+      vig.addColorStop(1, 'rgba(5,6,11,0.74)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 76, w, innerH);
+      ctx.restore();
+
+      ctx.fillStyle = '#040509';
+      ctx.fillRect(0, 0, w, 76);
+      ctx.fillRect(0, h - 76, w, 76);
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+      ctx.font = '700 68px Outfit, system-ui, sans-serif';
+      ctx.fillText(title.toUpperCase(), 72, h - 134);
+
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.92)';
+      ctx.font = '600 28px "JetBrains Mono", monospace';
+      ctx.fillText(label, 74, h - 98);
+
+      tex.needsUpdate = true;
+      onImageLoaded?.();
+    };
+    img.src = posterUrl;
+  }
+
+  return tex;
+}
+
+export function createCinemaCarpetTexture(
+  maxAnisotropy: number,
+  baseHex = '#160d14',
+  weaveRgba = 'rgba(190, 18, 60, 0.16)'
+): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, size, size);
+
+  ctx.strokeStyle = weaveRgba;
+  ctx.lineWidth = 2;
+  const step = 32;
+  for (let y = -size; y < size * 2; y += step) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(size, y + size);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(size, y);
+    ctx.lineTo(0, y + size);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = 'rgba(245, 158, 11, 0.09)';
+  for (let y = 16; y < size; y += 32) {
+    for (let x = 16; x < size; x += 32) {
+      ctx.fillRect(x - 1, y - 1, 3, 3);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 8);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+export function createExitSignTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#052e16';
+  ctx.fillRect(0, 0, 256, 96);
+  ctx.strokeStyle = '#4ade80';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(4, 4, 248, 88);
+
+  ctx.fillStyle = '#86efac';
+  ctx.font = '700 44px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('EXIT', 128, 50);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+export function createFootballPitchTexture(
+  maxAnisotropy: number,
+  stripeDark = '#14532d',
+  stripeLight = '#15803d'
+): THREE.CanvasTexture {
+  const w = 2048;
+  const h = 1360;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const stripeCount = 18;
+  const stripeW = w / stripeCount;
+  for (let i = 0; i < stripeCount; i++) {
+    ctx.fillStyle = i % 2 === 0 ? stripeDark : stripeLight;
+    ctx.fillRect(i * stripeW, 0, stripeW + 1, h);
+  }
+
+  // Subtle cross-cut turf pattern & wear around goalmouths
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.028)';
+  for (let j = 0; j < 10; j += 2) {
+    ctx.fillRect(0, (j * h) / 10, w, h / 10);
+  }
+
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.045)';
+  for (let y = 0; y < h; y += 8) {
+    ctx.fillRect(0, y, w, 2);
+  }
+
+  const padX = 108;
+  const padY = 88;
+  const fieldW = w - padX * 2;
+  const fieldH = h - padY * 2;
+  const cx = w / 2;
+  const cy = h / 2;
+
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.96)';
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.96)';
+  ctx.lineWidth = 7;
+
+  ctx.strokeRect(padX, padY, fieldW, fieldH);
+
+  ctx.beginPath();
+  ctx.moveTo(cx, padY);
+  ctx.lineTo(cx, padY + fieldH);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, 152, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+  ctx.fill();
+
+  const penW = 264;
+  const penH = 620;
+  const goalW = 96;
+  const goalH = 296;
+
+  ctx.strokeRect(padX, cy - penH / 2, penW, penH);
+  ctx.strokeRect(padX, cy - goalH / 2, goalW, goalH);
+  ctx.beginPath();
+  ctx.arc(padX + 184, cy, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(padX + 184, cy, 144, -0.64, 0.64);
+  ctx.stroke();
+
+  ctx.strokeRect(padX + fieldW - penW, cy - penH / 2, penW, penH);
+  ctx.strokeRect(padX + fieldW - goalW, cy - goalH / 2, goalW, goalH);
+  ctx.beginPath();
+  ctx.arc(padX + fieldW - 184, cy, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(padX + fieldW - 184, cy, 144, Math.PI - 0.64, Math.PI + 0.64);
+  ctx.stroke();
+
+  const cr = 36;
+  ctx.beginPath();
+  ctx.arc(padX, padY, cr, 0, Math.PI / 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(padX + fieldW, padY, cr, Math.PI / 2, Math.PI);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(padX + fieldW, padY + fieldH, cr, Math.PI, Math.PI * 1.5);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(padX, padY + fieldH, cr, Math.PI * 1.5, Math.PI * 2);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+export function createStadiumApronTexture(
+  maxAnisotropy: number,
+  trackAccent = 'rgba(56, 189, 248, 0.12)'
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 1024;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#0b131e';
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  // Subtle athletic synthetic turf perimeter & lane markings
+  ctx.strokeStyle = trackAccent;
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 6; i++) {
+    const pad = 210 - i * 18;
+    ctx.strokeRect(pad, pad, 1024 - pad * 2, 1024 - pad * 2);
+  }
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.02)';
+  for (let y = 0; y < 1024; y += 12) {
+    ctx.fillRect(0, y, 1024, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+export function createGoalNetTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.clearRect(0, 0, size, size);
+  ctx.strokeStyle = 'rgba(241, 245, 249, 0.65)';
+  ctx.lineWidth = 2;
+  const step = 16;
+  for (let i = 0; i <= size; i += step) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, size);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(size, i);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 3);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+export function createLedBoardTexture(
+  maxAnisotropy: number,
+  bannerText: string,
+  homeColor = '#0284c7',
+  awayColor = '#991b1b'
+): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, w, 0);
+  grad.addColorStop(0, homeColor);
+  grad.addColorStop(0.5, '#0f172a');
+  grad.addColorStop(1, awayColor);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = '#f59e0b';
+  ctx.fillRect(0, 0, w, 8);
+  ctx.fillRect(0, h - 8, w, 8);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 34px Outfit, system-ui, sans-serif';
+  ctx.fillText(bannerText, w / 2, h / 2);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+export function createMatchScoreboardTexture(
+  maxAnisotropy: number,
+  options: {
+    competition: string;
+    homeShort: string;
+    awayShort: string;
+    homeColor: string;
+    awayColor: string;
+    kickoff: string;
+    groundLine: string;
+  }
+): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const bg = ctx.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, '#090e1a');
+  bg.addColorStop(0.5, '#111827');
+  bg.addColorStop(1, '#090e1a');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = '#f59e0b';
+  ctx.fillRect(0, 0, w, 12);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fbbf24';
+  ctx.font = '700 28px "JetBrains Mono", monospace';
+  ctx.fillText(options.competition, w / 2, 68);
+
+  // Team crest blocks
+  ctx.fillStyle = options.homeColor;
+  ctx.fillRect(108, 148, 220, 144);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 66px Outfit, system-ui, sans-serif';
+  ctx.fillText(options.homeShort, 218, 220);
+
+  ctx.fillStyle = options.awayColor;
+  ctx.fillRect(w - 328, 148, 220, 144);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(options.awayShort, w - 218, 220);
+
+  // Center VS & Kickoff block
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '700 72px "JetBrains Mono", monospace';
+  ctx.fillText('0  -  0', w / 2, 214);
+
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = '600 28px "JetBrains Mono", monospace';
+  ctx.fillText(options.kickoff, w / 2, 286);
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '600 26px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(options.groundLine, w / 2, 422);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+export function createArenaFloorTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 1024;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#0b101b';
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  const cx = 512;
+  const cy = 512;
+  const grad = ctx.createRadialGradient(cx, cy, 40, cx, cy, 480);
+  grad.addColorStop(0, 'rgba(14, 165, 233, 0.2)');
+  grad.addColorStop(0.45, 'rgba(30, 58, 138, 0.08)');
+  grad.addColorStop(1, 'rgba(7, 10, 18, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+  ctx.lineWidth = 2;
+  for (let r = 80; r <= 480; r += 64) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * 60, cy + Math.sin(a) * 60);
+    ctx.lineTo(cx + Math.cos(a) * 500, cy + Math.sin(a) * 500);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+export function createStageScreenTexture(
+  maxAnisotropy: number,
+  title = 'MERIDIAN PHILHARMONIC',
+  subtitle = 'LIVE IN CONCERT'
+): THREE.CanvasTexture {
+  const w = 2048;
+  const h = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const bg = ctx.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, '#090d1a');
+  bg.addColorStop(0.5, '#0f1c3d');
+  bg.addColorStop(1, '#090d1a');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  const glow = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, w * 0.42);
+  glow.addColorStop(0, 'rgba(245, 158, 11, 0.78)');
+  glow.addColorStop(0.35, 'rgba(14, 165, 233, 0.48)');
+  glow.addColorStop(1, 'rgba(9, 13, 26, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, w, h);
+
+  for (let i = 0; i < 6; i++) {
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(56, 189, 248, 0.6)' : 'rgba(251, 191, 36, 0.55)';
+    ctx.lineWidth = 7 - i * 0.8;
+    ctx.beginPath();
+    ctx.arc(w * 0.5, h * 0.52, 140 + i * 95, Math.PI * 0.9, Math.PI * 2.1);
+    ctx.stroke();
+  }
+
+  for (let x = 140; x < w - 140; x += 38) {
+    const dist = Math.abs(x - w * 0.5) / (w * 0.42);
+    const barH = (1 - dist * 0.75) * (180 + Math.sin(x * 0.04) * 110);
+    ctx.fillStyle = Math.abs(x - w * 0.5) < 300 ? 'rgba(251, 191, 36, 0.72)' : 'rgba(56, 189, 248, 0.52)';
+    ctx.fillRect(x, h * 0.82 - barH, 18, barH);
+  }
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+  ctx.font = '700 70px Outfit, system-ui, sans-serif';
+  ctx.fillText(title.toUpperCase(), w * 0.5, h * 0.46);
+
+  ctx.fillStyle = 'rgba(251, 191, 36, 0.9)';
+  ctx.font = '600 28px "JetBrains Mono", monospace';
+  ctx.fillText(subtitle.toUpperCase(), w * 0.5, h * 0.56);
+
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+  for (let y = 0; y < h; y += 10) {
+    ctx.fillRect(0, y, w, 3);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}

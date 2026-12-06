@@ -1,0 +1,597 @@
+import { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import type { EventItem, VenueLocationOption } from '../data/events';
+import { formatINR, type SeatData } from '../utils/bookingLogic';
+import {
+  applySeatMeshState,
+  buildVenueScene,
+  type BuiltVenueScene,
+} from './venueBuilders';
+
+export interface CameraCommand {
+  mode: 'overview' | 'front' | 'seat' | 'zoomIn' | 'zoomOut';
+  seatId?: string;
+  seq: number;
+}
+
+interface VenueViewportProps {
+  event: EventItem;
+  venueChoice?: VenueLocationOption;
+  seats: SeatData[];
+  cameraCommand: CameraCommand;
+  onToggleSeat: (seatId: string) => void;
+  onUserOrbit?: () => void;
+}
+
+const isSoftwareGl = (() => {
+  try {
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param) || '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return true;
+  }
+})();
+
+export default function VenueViewport({
+  event,
+  venueChoice,
+  seats,
+  cameraCommand,
+  onToggleSeat,
+  onUserOrbit,
+}: VenueViewportProps) {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const tooltipIdRef = useRef<HTMLSpanElement | null>(null);
+  const tooltipPriceRef = useRef<HTMLSpanElement | null>(null);
+  const tooltipSectionRef = useRef<HTMLSpanElement | null>(null);
+  const tooltipStatusRef = useRef<HTMLSpanElement | null>(null);
+
+  const onToggleSeatRef = useRef(onToggleSeat);
+  onToggleSeatRef.current = onToggleSeat;
+
+  const onUserOrbitRef = useRef(onUserOrbit);
+  onUserOrbitRef.current = onUserOrbit;
+
+  const isSeatedViewRef = useRef(false);
+
+  const runtimeRef = useRef<{
+    scene: THREE.Scene;
+    camera: THREE.PerspectiveCamera;
+    renderer: THREE.WebGLRenderer;
+    controls: OrbitControls;
+    venue: BuiltVenueScene | null;
+    hoveredMesh: THREE.Mesh | null;
+    requestRender: () => void;
+    flyTo: (pos: THREE.Vector3, lookAt: THREE.Vector3) => void;
+  } | null>(null);
+
+  useEffect(() => {
+    const mount = mountRef.current;
+    if (!mount) return;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x070a12);
+    scene.fog = new THREE.FogExp2(0x070a12, 0.008);
+
+    const width = mount.clientWidth || window.innerWidth;
+    const height = mount.clientHeight || window.innerHeight;
+
+    const camera = new THREE.PerspectiveCamera(50, width / height, 0.2, 240);
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !isSoftwareGl,
+      powerPreference: 'high-performance',
+    });
+    renderer.setSize(width, height);
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    mount.appendChild(renderer.domElement);
+
+    const handleContextLost = (e: Event) => e.preventDefault();
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+    pmremGenerator.dispose();
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = !isSoftwareGl;
+    controls.dampingFactor = 0.065;
+    controls.minDistance = 3.5;
+    controls.maxDistance = 88;
+    controls.minPolarAngle = 0.12;
+    controls.maxPolarAngle = Math.PI / 2 - 0.04;
+
+    const camTransition = {
+      active: false,
+      targetPos: new THREE.Vector3(),
+      targetLook: new THREE.Vector3(),
+    };
+
+    let frameId = 0;
+    let timeoutId = 0;
+    let disposed = false;
+    let renderBusy = false;
+    let renderDirty = false;
+    let lastFrameTime = performance.now();
+
+    function afterDraw(cb: () => void) {
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      if (!gl || typeof gl.fenceSync !== 'function') {
+        timeoutId = window.setTimeout(cb, 16);
+        return;
+      }
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const poll = () => {
+        if (disposed) {
+          if (sync) gl.deleteSync(sync);
+          return;
+        }
+        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (state === gl.UNSIGNALED) {
+          timeoutId = window.setTimeout(poll, 5);
+        } else {
+          if (sync) gl.deleteSync(sync);
+          timeoutId = window.setTimeout(cb, 16);
+        }
+      };
+      timeoutId = window.setTimeout(poll, 5);
+    }
+
+    function requestRender() {
+      if (disposed) return;
+      if (renderBusy) {
+        renderDirty = true;
+        return;
+      }
+      renderBusy = true;
+
+      frameId = requestAnimationFrame((now) => {
+        if (disposed) return;
+        renderDirty = false;
+        const dt = Math.min((now - lastFrameTime) / 1000, 0.1);
+        lastFrameTime = now;
+
+        if (camTransition.active) {
+          const alpha = 1 - Math.exp(-6.5 * Math.max(dt, 0.016));
+          camera.position.lerp(camTransition.targetPos, alpha);
+          controls.target.lerp(camTransition.targetLook, alpha);
+
+          const posDist = camera.position.distanceTo(camTransition.targetPos);
+          const tgtDist = controls.target.distanceTo(camTransition.targetLook);
+          if (posDist < 0.04 && tgtDist < 0.04) {
+            camera.position.copy(camTransition.targetPos);
+            controls.target.copy(camTransition.targetLook);
+            camTransition.active = false;
+          } else {
+            renderDirty = true;
+          }
+        }
+
+        if (isSeatedViewRef.current) {
+          // Steady human-eye view: look straight at target without OrbitControls clamping
+          camera.lookAt(controls.target);
+        } else {
+          const controlsChanged = controls.update();
+          if (controlsChanged && controls.enableDamping) {
+            renderDirty = true;
+          }
+        }
+
+        renderer.render(scene, camera);
+
+        const done = () => {
+          renderBusy = false;
+          if (renderDirty && !disposed) requestRender();
+        };
+
+        if (isSoftwareGl) afterDraw(done);
+        else done();
+      });
+    }
+
+    function flyTo(pos: THREE.Vector3, lookAt: THREE.Vector3) {
+      if (isSoftwareGl) {
+        camTransition.active = false;
+        camera.position.copy(pos);
+        controls.target.copy(lookAt);
+        if (isSeatedViewRef.current) {
+          camera.lookAt(lookAt);
+        } else {
+          controls.update();
+        }
+        requestRender();
+        return;
+      }
+      camTransition.targetPos.copy(pos);
+      camTransition.targetLook.copy(lookAt);
+      camTransition.active = true;
+      requestRender();
+    }
+
+    controls.addEventListener('start', () => {
+      if (isSeatedViewRef.current) return;
+      if (camTransition.active) {
+        camTransition.active = false;
+      }
+      onUserOrbitRef.current?.();
+    });
+
+    controls.addEventListener('change', () => {
+      if (!isSeatedViewRef.current) {
+        requestRender();
+      }
+    });
+
+    // Raycasting & Tooltip
+    const raycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2();
+    let pointerDownX = 0;
+    let pointerDownY = 0;
+    let lastRaycastTime = 0;
+
+    function updatePointerNDC(clientX: number, clientY: number) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    }
+
+    function syncTooltipContent(seat: SeatData) {
+      if (tooltipIdRef.current) tooltipIdRef.current.textContent = seat.id;
+      if (tooltipPriceRef.current) tooltipPriceRef.current.textContent = formatINR(seat.price);
+      if (tooltipSectionRef.current) tooltipSectionRef.current.textContent = seat.section;
+      if (tooltipStatusRef.current) {
+        if (seat.status === 'selected') {
+          tooltipStatusRef.current.textContent = 'Selected';
+          tooltipStatusRef.current.className = 'text-amber-300 font-semibold';
+        } else if (seat.status === 'booked') {
+          tooltipStatusRef.current.textContent = 'Booked';
+          tooltipStatusRef.current.className = 'text-rose-300 font-semibold';
+        } else {
+          tooltipStatusRef.current.textContent = 'Available';
+          tooltipStatusRef.current.className = 'text-sky-300 font-medium';
+        }
+      }
+    }
+
+    function showTooltip(mesh: THREE.Mesh, clientX: number, clientY: number) {
+      const tip = tooltipRef.current;
+      if (!tip) return;
+      const seat: SeatData = mesh.userData.seat;
+      syncTooltipContent(seat);
+
+      const pad = 16;
+      const tipW = 196;
+      const tipH = 66;
+      let tx = clientX + pad;
+      let ty = clientY - tipH - 8;
+      if (tx + tipW > window.innerWidth - 12) tx = clientX - tipW - pad;
+      if (ty < 12) ty = clientY + pad;
+
+      tip.style.transform = `translate3d(${Math.round(tx)}px, ${Math.round(ty)}px, 0)`;
+      tip.style.opacity = '1';
+      tip.setAttribute('aria-hidden', 'false');
+    }
+
+    function hideTooltip() {
+      const tip = tooltipRef.current;
+      if (!tip) return;
+      tip.style.opacity = '0';
+      tip.setAttribute('aria-hidden', 'true');
+    }
+
+    const onPointerMove = (e: PointerEvent) => {
+      const rt = runtimeRef.current;
+      if (!rt || !rt.venue) return;
+
+      if (isSeatedViewRef.current) {
+        if (rt.hoveredMesh) {
+          const prev = rt.hoveredMesh;
+          rt.hoveredMesh = null;
+          applySeatMeshState(prev, false);
+          requestRender();
+        }
+        hideTooltip();
+        renderer.domElement.style.cursor = 'default';
+        return;
+      }
+
+      const now = performance.now();
+      if (rt.hoveredMesh) {
+        showTooltip(rt.hoveredMesh, e.clientX, e.clientY);
+      }
+      if (now - lastRaycastTime < 28) return;
+      lastRaycastTime = now;
+
+      updatePointerNDC(e.clientX, e.clientY);
+      raycaster.setFromCamera(pointerNDC, camera);
+      const hits = raycaster.intersectObjects(rt.venue.seatMeshes, false);
+      const hitMesh = hits.length > 0 ? (hits[0].object as THREE.Mesh) : null;
+
+      if (hitMesh !== rt.hoveredMesh) {
+        const prev = rt.hoveredMesh;
+        rt.hoveredMesh = hitMesh;
+        if (prev) applySeatMeshState(prev, false);
+
+        if (hitMesh) {
+          const seat: SeatData = hitMesh.userData.seat;
+          if (seat.status !== 'booked') {
+            applySeatMeshState(hitMesh, true);
+            renderer.domElement.style.cursor = 'pointer';
+          } else {
+            renderer.domElement.style.cursor = 'not-allowed';
+          }
+          showTooltip(hitMesh, e.clientX, e.clientY);
+        } else {
+          renderer.domElement.style.cursor = 'grab';
+          hideTooltip();
+        }
+        requestRender();
+      } else if (hitMesh) {
+        showTooltip(hitMesh, e.clientX, e.clientY);
+      }
+    };
+
+    const onPointerLeave = () => {
+      const rt = runtimeRef.current;
+      if (!rt) return;
+      if (rt.hoveredMesh) {
+        const prev = rt.hoveredMesh;
+        rt.hoveredMesh = null;
+        applySeatMeshState(prev, false);
+        requestRender();
+      }
+      renderer.domElement.style.cursor = 'default';
+      hideTooltip();
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (isSeatedViewRef.current) return;
+      pointerDownX = e.clientX;
+      pointerDownY = e.clientY;
+      if (!runtimeRef.current?.hoveredMesh) {
+        renderer.domElement.style.cursor = 'grabbing';
+      }
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      const rt = runtimeRef.current;
+      if (!rt || !rt.venue || isSeatedViewRef.current) return;
+
+      const dist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
+      if (dist <= 5) {
+        updatePointerNDC(e.clientX, e.clientY);
+        raycaster.setFromCamera(pointerNDC, camera);
+        const hits = raycaster.intersectObjects(rt.venue.seatMeshes, false);
+        if (hits.length > 0) {
+          const mesh = hits[0].object as THREE.Mesh;
+          const seat: SeatData = mesh.userData.seat;
+          if (seat.status !== 'booked') {
+            onToggleSeatRef.current(seat.id);
+          }
+        }
+      }
+      renderer.domElement.style.cursor = rt.hoveredMesh
+        ? (rt.hoveredMesh.userData.seat as SeatData).status === 'booked'
+          ? 'not-allowed'
+          : 'pointer'
+        : 'grab';
+    };
+
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
+    renderer.domElement.addEventListener('pointerleave', onPointerLeave);
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+
+    const handleResize = () => {
+      if (!mount) return;
+      const w = mount.clientWidth || window.innerWidth;
+      const h = mount.clientHeight || window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+      requestRender();
+    };
+    window.addEventListener('resize', handleResize);
+
+    runtimeRef.current = {
+      scene,
+      camera,
+      renderer,
+      controls,
+      venue: null,
+      hoveredMesh: null,
+      requestRender,
+      flyTo,
+    };
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frameId);
+      clearTimeout(timeoutId);
+      window.removeEventListener('resize', handleResize);
+      renderer.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      if (runtimeRef.current?.venue) {
+        scene.remove(runtimeRef.current.venue.root);
+        runtimeRef.current.venue.dispose();
+      }
+      envTex.dispose();
+      controls.dispose();
+      renderer.dispose();
+      if (renderer.domElement.parentNode === mount) {
+        mount.removeChild(renderer.domElement);
+      }
+      runtimeRef.current = null;
+    };
+  }, []);
+
+  // Build / rebuild 3D venue architecture when event changes
+  useEffect(() => {
+    const rt = runtimeRef.current;
+    if (!rt) return;
+
+    isSeatedViewRef.current = false;
+    rt.controls.enabled = true;
+
+    if (rt.venue) {
+      rt.scene.remove(rt.venue.root);
+      rt.venue.dispose();
+      rt.venue = null;
+      rt.hoveredMesh = null;
+    }
+
+    const built = buildVenueScene(
+      event,
+      seats,
+      isSoftwareGl,
+      rt.renderer.capabilities.getMaxAnisotropy(),
+      () => rt.requestRender(),
+      venueChoice
+    );
+    rt.scene.add(built.root);
+    rt.venue = built;
+
+    rt.camera.position.copy(built.presets.overview.position);
+    rt.controls.target.copy(built.presets.overview.target);
+    rt.controls.update();
+
+    if (!isSoftwareGl) {
+      rt.renderer.compile(rt.scene, rt.camera);
+    }
+    rt.requestRender();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event.id, venueChoice?.id]);
+
+  // Sync seat statuses cleanly without rebuilding 3D geometry
+  useEffect(() => {
+    const rt = runtimeRef.current;
+    if (!rt || !rt.venue) return;
+
+    for (const seat of seats) {
+      const mesh = rt.venue.seatsById.get(seat.id);
+      if (mesh) {
+        mesh.userData.seat = seat;
+        const isHovered = rt.hoveredMesh === mesh;
+        applySeatMeshState(mesh, isHovered);
+        if (isHovered && tooltipStatusRef.current) {
+          if (seat.status === 'selected') {
+            tooltipStatusRef.current.textContent = 'Selected';
+            tooltipStatusRef.current.className = 'text-amber-300 font-semibold';
+          } else if (seat.status === 'booked') {
+            tooltipStatusRef.current.textContent = 'Booked';
+            tooltipStatusRef.current.className = 'text-rose-300 font-semibold';
+          } else {
+            tooltipStatusRef.current.textContent = 'Available';
+            tooltipStatusRef.current.className = 'text-sky-300 font-medium';
+          }
+        }
+      }
+    }
+    rt.requestRender();
+  }, [seats]);
+
+  // Handle smooth camera presets, zoom buttons, & steady human-eye seat POV
+  useEffect(() => {
+    const rt = runtimeRef.current;
+    if (!rt || !rt.venue || cameraCommand.seq === 0) return;
+
+    if (cameraCommand.mode === 'overview') {
+      isSeatedViewRef.current = false;
+      rt.controls.enabled = true;
+      rt.flyTo(rt.venue.presets.overview.position, rt.venue.presets.overview.target);
+    } else if (cameraCommand.mode === 'front') {
+      isSeatedViewRef.current = false;
+      rt.controls.enabled = true;
+      rt.flyTo(rt.venue.presets.front.position, rt.venue.presets.front.target);
+    } else if (cameraCommand.mode === 'zoomIn' || cameraCommand.mode === 'zoomOut') {
+      if (isSeatedViewRef.current) return;
+      const offset = rt.camera.position.clone().sub(rt.controls.target);
+      const factor = cameraCommand.mode === 'zoomIn' ? 0.78 : 1.25;
+      const nextDist = THREE.MathUtils.clamp(
+        offset.length() * factor,
+        rt.controls.minDistance,
+        rt.controls.maxDistance
+      );
+      offset.setLength(nextDist);
+      const nextPos = rt.controls.target.clone().add(offset);
+      rt.flyTo(nextPos, rt.controls.target);
+    } else if (cameraCommand.mode === 'seat' && cameraCommand.seatId) {
+      const mesh = rt.venue.seatsById.get(cameraCommand.seatId);
+      if (!mesh) return;
+      const seat: SeatData = mesh.userData.seat;
+      const lookVec = new THREE.Vector3(seat.lookAt[0], seat.lookAt[1], seat.lookAt[2]);
+      const seatPos = new THREE.Vector3(seat.x, seat.baseY, seat.z);
+      const forwardDir = lookVec.clone().sub(seatPos).normalize();
+      const eyePos = seatPos.clone().addScaledVector(forwardDir, 0.36);
+      eyePos.y = seat.baseY + 1.22;
+
+      // Lock OrbitControls into steady human-eye seated POV
+      isSeatedViewRef.current = true;
+      rt.controls.enabled = false;
+      rt.flyTo(eyePos, lookVec);
+    }
+  }, [cameraCommand]);
+
+  return (
+    <div className="relative w-full h-full">
+      <div
+        ref={mountRef}
+        data-testid="arena-viewport"
+        className="w-full h-full"
+      />
+      <div
+        ref={tooltipRef}
+        id="seat-tooltip"
+        role="status"
+        aria-hidden="true"
+        className="fixed top-0 left-0 z-40 pointer-events-none opacity-0 min-w-[172px] rounded-xl bg-[#090d18]/95 border border-white/15 px-3.5 py-2.5 shadow-2xl transition-opacity duration-150"
+        style={{ transform: 'translate3d(-9999px, -9999px, 0)' }}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <span
+            ref={tooltipIdRef}
+            id="tooltip-id"
+            className="font-mono text-sm font-semibold text-slate-50"
+          >
+            A1
+          </span>
+          <span
+            ref={tooltipPriceRef}
+            id="tooltip-price"
+            className="font-mono text-sm font-semibold text-amber-400 tabular-nums"
+          >
+            ₹350
+          </span>
+        </div>
+        <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-400">
+          <span ref={tooltipSectionRef} id="tooltip-section">
+            Section
+          </span>
+          <span aria-hidden="true">·</span>
+          <span ref={tooltipStatusRef} id="tooltip-status">
+            Available
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}

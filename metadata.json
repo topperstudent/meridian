@@ -1,0 +1,6 @@
+{
+  "name": "Meridian Arena 3D Seat Booking",
+  "description": "Interactive 3D stadium and concert arena seat booking application built with Three.js.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
