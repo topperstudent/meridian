@@ -66,7 +66,7 @@ export default function App() {
     : '';
 
   return (
-    <div className="min-h-screen bg-[#070a12] text-slate-50">
+    <div className="min-h-screen bg-[#f4f6fb] text-slate-900">
       {!activeSession && (
         <>
           <TopNav

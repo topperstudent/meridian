@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { CheckCircle2, Download, Ticket, X } from 'lucide-react';
+import { CheckCircle2, Download, ShieldCheck, Ticket, X } from 'lucide-react';
 import { EVENTS } from '../data/events';
 import { formatINR, type ConfirmedBooking } from '../utils/bookingLogic';
 
@@ -24,7 +24,14 @@ function buildQrGrid(seedText: string, size = 13): boolean[][] {
       if (inTopLeft || inTopRight || inBottomLeft) {
         const lr = r < 4 ? r : r - (size - 4);
         const lc = c < 4 ? c : c - (size - 4);
-        row.push(lr === 0 || lr === 3 || lc === 0 || lc === 3 || (lr === 1 && lc === 1) || (lr === 2 && lc === 2));
+        row.push(
+          lr === 0 ||
+            lr === 3 ||
+            lc === 0 ||
+            lc === 3 ||
+            (lr === 1 && lc === 1) ||
+            (lr === 2 && lc === 2)
+        );
       } else {
         h ^= (r * 31 + c * 17) >>> 0;
         h = Math.imul(h, 16777619);
@@ -38,52 +45,63 @@ function buildQrGrid(seedText: string, size = 13): boolean[][] {
 
 function downloadTicketPng(booking: ConfirmedBooking, qrGrid: boolean[][]) {
   const w = 720;
-  const h = 420;
+  const h = 440;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  ctx.fillStyle = '#0b101c';
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, w, h);
 
-  ctx.strokeStyle = '#f59e0b';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(14, 14, w - 28, h - 28);
+  ctx.fillStyle = '#0e1526';
+  ctx.fillRect(0, 0, w, 118);
 
   ctx.fillStyle = '#f59e0b';
-  ctx.font = '700 18px "JetBrains Mono", monospace';
-  ctx.fillText(`MERIDIAN E-TICKET  ·  PAID`, 40, 56);
+  ctx.font = '700 16px "JetBrains Mono", monospace';
+  ctx.fillText('MERIDIAN VERIFIED E-TICKET  ·  PAID', 38, 46);
 
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 32px Outfit, system-ui, sans-serif';
-  ctx.fillText(booking.eventTitle, 40, 108);
-
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = '500 18px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(`${booking.venueName}  ·  ${booking.showtime}`, 40, 142);
-
-  ctx.fillStyle = '#e2e8f0';
-  ctx.font = '600 20px "JetBrains Mono", monospace';
-  ctx.fillText(`SEATS: ${booking.seats.map((s) => s.id).join(', ')}`, 40, 210);
-
-  ctx.fillStyle = '#fbbf24';
-  ctx.font = '700 26px "JetBrains Mono", monospace';
-  ctx.fillText(`PAID: ${formatINR(booking.pricing.total)}`, 40, 260);
-
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = '500 16px "JetBrains Mono", monospace';
-  ctx.fillText(`BOOKING ID: ${booking.bookingId}`, 40, 340);
-
-  // QR Box on right
-  const qrSize = 156;
-  const qx = w - qrSize - 44;
-  const qy = 148;
   ctx.fillStyle = '#ffffff';
+  ctx.font = '700 30px Outfit, system-ui, sans-serif';
+  ctx.fillText(booking.eventTitle, 38, 90);
+
+  ctx.fillStyle = '#475569';
+  ctx.font = '500 17px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.fillText(`${booking.venueName}  ·  ${booking.showtime}`, 38, 162);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '700 20px "JetBrains Mono", monospace';
+  ctx.fillText(`SEATS: ${booking.seats.map((s) => s.id).join(', ')}`, 38, 224);
+
+  ctx.fillStyle = '#e11d48';
+  ctx.font = '700 26px "JetBrains Mono", monospace';
+  ctx.fillText(`PAID: ${formatINR(booking.pricing.total)}`, 38, 274);
+
+  if (booking.verifiedPhoneMasked) {
+    ctx.fillStyle = '#059669';
+    ctx.font = '600 15px "JetBrains Mono", monospace';
+    ctx.fillText(`VERIFIED MOBILE: ${booking.verifiedPhoneMasked}`, 38, 322);
+  }
+
+  ctx.fillStyle = '#64748b';
+  ctx.font = '500 15px "JetBrains Mono", monospace';
+  ctx.fillText(
+    `ID: ${booking.bookingId}${booking.passSignature ? `  ·  SIG: ${booking.passSignature}` : ''}`,
+    38,
+    370
+  );
+
+  const qrSize = 156;
+  const qx = w - qrSize - 42;
+  const qy = 178;
+  ctx.fillStyle = '#f8fafc';
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 2;
   ctx.fillRect(qx - 10, qy - 10, qrSize + 20, qrSize + 20);
+  ctx.strokeRect(qx - 10, qy - 10, qrSize + 20, qrSize + 20);
   const cell = qrSize / qrGrid.length;
-  ctx.fillStyle = '#070a12';
+  ctx.fillStyle = '#0f172a';
   qrGrid.forEach((row, r) => {
     row.forEach((on, c) => {
       if (on) ctx.fillRect(qx + c * cell, qy + r * cell, Math.ceil(cell), Math.ceil(cell));
@@ -103,26 +121,31 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
   );
 
   const qrGrid = useMemo(
-    () => buildQrGrid(`${booking.bookingId}:${booking.seats.map((s) => s.id).join(',')}`),
-    [booking.bookingId, booking.seats]
+    () =>
+      buildQrGrid(
+        `${booking.bookingId}:${booking.passSignature ?? ''}:${booking.seats
+          .map((s) => s.id)
+          .join(',')}`
+      ),
+    [booking.bookingId, booking.passSignature, booking.seats]
   );
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/82 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/75 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="ticket-pass-title"
     >
-      <div className="w-full max-w-md overflow-hidden rounded-t-3xl border border-white/15 bg-[#0d1322] shadow-2xl sm:rounded-2xl">
-        {/* Ticket Header */}
-        <div className="flex items-center justify-between border-b border-white/10 bg-emerald-500/10 px-6 py-4">
+      <div className="w-full max-w-md overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-2xl">
+        {/* Obsidian Ticket Header */}
+        <div className="flex items-center justify-between bg-[#0e1526] px-6 py-4 text-white">
           <div className="flex items-center gap-2.5">
             <CheckCircle2 className="h-5 w-5 text-emerald-400" aria-hidden="true" />
             <div>
               <h3
                 id="ticket-pass-title"
-                className="font-display text-base font-bold text-slate-50"
+                className="font-display text-base font-bold text-white"
               >
                 Payment Done · E-Ticket Ready
               </h3>
@@ -136,15 +159,15 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
             type="button"
             onClick={onClose}
             aria-label="Close ticket"
-            className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+            className="rounded-lg border border-white/15 bg-white/8 p-1.5 text-slate-200 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Event Banner + Seat Details */}
+        {/* Ticket Body */}
         <div className="px-6 py-5">
-          <div className="flex items-center gap-3.5 rounded-xl border border-white/10 bg-white/[0.03] p-3">
+          <div className="flex items-center gap-3.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
             {event && (
               <img
                 src={event.image}
@@ -154,29 +177,44 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
               />
             )}
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-rose-600">
                 <Ticket className="h-3 w-3" aria-hidden="true" />
                 <span>Verified Entry Pass</span>
               </div>
-              <p className="mt-0.5 font-display text-base font-bold text-slate-50 truncate">
+              <p className="mt-0.5 font-display text-base font-bold text-slate-950 truncate">
                 {booking.eventTitle}
               </p>
-              <p className="mt-0.5 text-xs text-slate-400 truncate">
+              <p className="mt-0.5 text-xs text-slate-600 truncate">
                 {booking.venueName}
-                {booking.venueAreaTag ? ` · ${booking.venueAreaTag}` : ''} · {booking.showtime}
+                {booking.venueAreaTag ? ` · ${booking.venueAreaTag}` : ''} ·{' '}
+                {booking.showtime}
               </p>
             </div>
           </div>
 
+          {booking.verifiedPhoneMasked && (
+            <div className="mt-3 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                OTP Verified: {booking.verifiedPhoneMasked}
+              </span>
+              {booking.passSignature && (
+                <span className="font-mono text-[11px] text-emerald-700">
+                  SIG {booking.passSignature}
+                </span>
+              )}
+            </div>
+          )}
+
           {/* Perforated Divider */}
-          <div className="relative my-5 border-t border-dashed border-white/20">
+          <div className="relative my-5 border-t border-dashed border-slate-300">
             <span
               aria-hidden="true"
-              className="absolute -left-9 -top-3 h-6 w-6 rounded-full bg-black/82"
+              className="absolute -left-9 -top-3 h-6 w-6 rounded-full bg-slate-950/75"
             />
             <span
               aria-hidden="true"
-              className="absolute -right-9 -top-3 h-6 w-6 rounded-full bg-black/82"
+              className="absolute -right-9 -top-3 h-6 w-6 rounded-full bg-slate-950/75"
             />
           </div>
 
@@ -184,37 +222,33 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0 flex-1 space-y-3">
               <div>
-                <p className="text-[11px] uppercase tracking-wider text-slate-400">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   Reserved Seats ({booking.seats.length})
                 </p>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {booking.seats.map((s) => (
-                    <span
-                      key={s.id}
-                      className="rounded-md border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-semibold text-amber-200"
-                    >
-                      {s.id}
-                    </span>
-                  ))}
-                </div>
+                <p
+                  data-testid="ticket-seats-list"
+                  className="mt-1 font-mono text-sm font-bold text-slate-950"
+                >
+                  {booking.seats.map((s) => s.id).join(' · ')}
+                </p>
               </div>
 
-              <div className="space-y-1 text-xs text-slate-400">
+              <div className="space-y-1 text-xs text-slate-600">
                 <div className="flex justify-between">
                   <span>Tickets</span>
-                  <span className="font-mono text-slate-200 tabular-nums">
+                  <span className="font-mono text-slate-900 tabular-nums">
                     {formatINR(booking.pricing.subtotal)}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span>Booking Fee</span>
-                  <span className="font-mono text-slate-200 tabular-nums">
+                  <span className="font-mono text-slate-900 tabular-nums">
                     {formatINR(booking.pricing.bookingFee)}
                   </span>
                 </div>
-                <div className="flex justify-between pt-1 text-sm font-semibold text-slate-50">
+                <div className="flex justify-between pt-1 text-sm font-bold text-slate-950">
                   <span>Total Paid</span>
-                  <span className="font-mono text-emerald-400 tabular-nums">
+                  <span className="font-mono text-emerald-700 tabular-nums">
                     {formatINR(booking.pricing.total)}
                   </span>
                 </div>
@@ -222,7 +256,7 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
             </div>
 
             {/* Crisp Deterministic Entry QR Code */}
-            <div className="shrink-0 rounded-xl bg-white p-2.5 shadow-inner">
+            <div className="shrink-0 rounded-xl border border-slate-200 bg-white p-2.5 shadow-xs">
               <svg
                 width="96"
                 height="96"
@@ -238,7 +272,7 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
                         y={r}
                         width={1}
                         height={1}
-                        fill="#070a12"
+                        fill="#0f172a"
                       />
                     ) : null
                   )
@@ -249,11 +283,11 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
         </div>
 
         {/* Footer Actions */}
-        <div className="flex gap-2.5 border-t border-white/10 px-6 py-4">
+        <div className="flex gap-2.5 border-t border-slate-200 bg-slate-50 px-6 py-4">
           <button
             type="button"
             onClick={() => downloadTicketPng(booking, qrGrid)}
-            className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-white/14 bg-white/6 py-2.5 text-sm font-semibold text-slate-100 hover:bg-white/12 transition-colors cursor-pointer"
+            className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white py-2.5 text-sm font-semibold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
           >
             <Download className="h-4 w-4" aria-hidden="true" />
             <span>Save Ticket</span>
@@ -263,7 +297,7 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
             type="button"
             data-testid="modal-done-btn"
             onClick={onClose}
-            className="flex-1 rounded-xl bg-amber-500 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-400 transition-colors cursor-pointer"
+            className="flex-1 rounded-xl bg-slate-950 py-2.5 text-sm font-bold text-white hover:bg-slate-800 transition-colors cursor-pointer"
           >
             Done
           </button>

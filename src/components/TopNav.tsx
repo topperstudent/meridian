@@ -10,11 +10,15 @@ interface TopNavProps {
   onOpenBookings: () => void;
 }
 
-const NAV_CATEGORIES: Array<{ value: CategoryFilter; label: string }> = [
-  { value: 'All', label: 'All Events' },
-  { value: 'Movies', label: 'Movies' },
-  { value: 'Football', label: 'Football' },
-  { value: 'Shows', label: 'Shows' },
+const NAV_CATEGORIES: Array<{
+  value: CategoryFilter;
+  label: string;
+  underlineClass: string;
+}> = [
+  { value: 'All', label: 'All Events', underlineClass: 'bg-slate-950' },
+  { value: 'Movies', label: 'Movies', underlineClass: 'bg-rose-600' },
+  { value: 'Football', label: 'Football', underlineClass: 'bg-emerald-600' },
+  { value: 'Shows', label: 'Shows', underlineClass: 'bg-blue-600' },
 ];
 
 export default function TopNav({
@@ -24,26 +28,26 @@ export default function TopNav({
   onOpenBookings,
 }: TopNavProps) {
   return (
-    <header className="sticky top-0 z-30 border-b border-white/10 bg-[#070a12]/92 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-        {/* Left: Brand Wordmark */}
+    <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
+        {/* Zone 1: Brand Wordmark */}
         <button
           type="button"
           onClick={() => onSelectCategory('All')}
-          className="flex items-center gap-2.5 text-left whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-400 rounded-md"
+          className="flex shrink-0 items-center gap-2.5 text-left whitespace-nowrap rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-rose-600 cursor-pointer"
         >
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500 text-slate-950 font-display font-bold text-base">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-rose-600 via-amber-500 to-blue-600 text-white font-display font-bold text-base shadow-sm">
             M
           </span>
-          <span className="font-display text-lg font-bold tracking-tight text-slate-50">
+          <span className="font-display text-lg font-bold tracking-tight text-slate-950">
             Meridian
           </span>
         </button>
 
-        {/* Center: Single-line Category Filter */}
+        {/* Zone 2: Clean Single-Line Text Navigation */}
         <nav
           aria-label="Event categories"
-          className="hidden md:flex items-center gap-1"
+          className="hidden md:flex items-center gap-7"
         >
           {NAV_CATEGORIES.map((item) => {
             const isActive = activeCategory === item.value;
@@ -53,24 +57,30 @@ export default function TopNav({
                 type="button"
                 onClick={() => onSelectCategory(item.value)}
                 aria-pressed={isActive}
-                className={`px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+                className={`relative py-2 text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-rose-600 ${
                   isActive
-                    ? 'bg-white/10 text-amber-300'
-                    : 'text-slate-400 hover:text-slate-100 hover:bg-white/5'
+                    ? 'text-slate-950'
+                    : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
                 {item.label}
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute inset-x-0 -bottom-[1px] h-[2.5px] rounded-full ${item.underlineClass}`}
+                  />
+                )}
               </button>
             );
           })}
         </nav>
 
-        {/* Right: My Bookings Trigger */}
+        {/* Zone 3: Single Primary Action */}
         <button
           type="button"
           onClick={onOpenBookings}
           data-testid="my-bookings-btn"
-          className="inline-flex items-center gap-2 rounded-lg border border-white/12 bg-white/5 px-3.5 py-2 text-sm font-medium text-slate-100 whitespace-nowrap hover:bg-white/10 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+          className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white whitespace-nowrap shadow-xs hover:bg-slate-800 active:scale-[0.99] transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
         >
           <Ticket className="h-4 w-4 text-amber-400" aria-hidden="true" />
           <span>My Bookings</span>

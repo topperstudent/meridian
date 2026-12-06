@@ -4,7 +4,7 @@ import {
   type EventItem,
   type VenueLocationOption,
   type VenueType,
-} from '../data/events';
+} from '../data/events.ts';
 
 export type SeatStatus = 'available' | 'selected' | 'booked';
 
@@ -46,6 +46,9 @@ export interface ConfirmedBooking {
   showtime: string;
   seats: SeatData[];
   pricing: PricingResult;
+  verifiedPhoneMasked?: string;
+  passSignature?: string;
+  paymentMethod?: 'upi' | 'card' | 'netbanking';
   createdAt: string;
 }
 

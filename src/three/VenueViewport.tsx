@@ -257,13 +257,13 @@ export default function VenueViewport({
       if (tooltipStatusRef.current) {
         if (seat.status === 'selected') {
           tooltipStatusRef.current.textContent = 'Selected';
-          tooltipStatusRef.current.className = 'text-amber-300 font-semibold';
+          tooltipStatusRef.current.className = 'text-amber-600 font-bold';
         } else if (seat.status === 'booked') {
           tooltipStatusRef.current.textContent = 'Booked';
-          tooltipStatusRef.current.className = 'text-rose-300 font-semibold';
+          tooltipStatusRef.current.className = 'text-rose-600 font-bold';
         } else {
           tooltipStatusRef.current.textContent = 'Available';
-          tooltipStatusRef.current.className = 'text-sky-300 font-medium';
+          tooltipStatusRef.current.className = 'text-sky-600 font-semibold';
         }
       }
     }
@@ -495,13 +495,13 @@ export default function VenueViewport({
         if (isHovered && tooltipStatusRef.current) {
           if (seat.status === 'selected') {
             tooltipStatusRef.current.textContent = 'Selected';
-            tooltipStatusRef.current.className = 'text-amber-300 font-semibold';
+            tooltipStatusRef.current.className = 'text-amber-600 font-bold';
           } else if (seat.status === 'booked') {
             tooltipStatusRef.current.textContent = 'Booked';
-            tooltipStatusRef.current.className = 'text-rose-300 font-semibold';
+            tooltipStatusRef.current.className = 'text-rose-600 font-bold';
           } else {
             tooltipStatusRef.current.textContent = 'Available';
-            tooltipStatusRef.current.className = 'text-sky-300 font-medium';
+            tooltipStatusRef.current.className = 'text-sky-600 font-semibold';
           }
         }
       }
@@ -563,26 +563,26 @@ export default function VenueViewport({
         id="seat-tooltip"
         role="status"
         aria-hidden="true"
-        className="fixed top-0 left-0 z-40 pointer-events-none opacity-0 min-w-[172px] rounded-xl bg-[#090d18]/95 border border-white/15 px-3.5 py-2.5 shadow-2xl transition-opacity duration-150"
+        className="fixed top-0 left-0 z-40 pointer-events-none opacity-0 min-w-[176px] rounded-xl bg-white/95 border border-slate-200 px-3.5 py-2.5 text-slate-900 shadow-2xl transition-opacity duration-150"
         style={{ transform: 'translate3d(-9999px, -9999px, 0)' }}
       >
         <div className="flex items-center justify-between gap-3">
           <span
             ref={tooltipIdRef}
             id="tooltip-id"
-            className="font-mono text-sm font-semibold text-slate-50"
+            className="font-mono text-sm font-bold text-slate-950"
           >
             A1
           </span>
           <span
             ref={tooltipPriceRef}
             id="tooltip-price"
-            className="font-mono text-sm font-semibold text-amber-400 tabular-nums"
+            className="font-mono text-sm font-bold text-rose-600 tabular-nums"
           >
             ₹350
           </span>
         </div>
-        <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-400">
+        <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-600">
           <span ref={tooltipSectionRef} id="tooltip-section">
             Section
           </span>

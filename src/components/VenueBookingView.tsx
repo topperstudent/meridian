@@ -1,18 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Armchair,
   ArrowLeft,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
-  CreditCard,
   Eye,
   LogOut,
   Minus,
   Plus,
-  Smartphone,
   Sparkles,
-  Wallet,
   X,
 } from 'lucide-react';
 import type { EventItem, VenueLocationOption } from '../data/events';
@@ -21,13 +17,13 @@ import {
   calculatePricing,
   findBestAvailableSeat,
   formatINR,
-  generateBookingId,
   generateVenueSeats,
   getVenueCameraLabels,
   getVenueTiers,
   type ConfirmedBooking,
   type SeatData,
 } from '../utils/bookingLogic';
+import SecureCheckoutModal from './SecureCheckoutModal';
 import TicketPassModal from './TicketPassModal';
 
 interface VenueBookingViewProps {
@@ -40,8 +36,6 @@ interface VenueBookingViewProps {
   onBookingConfirmed: (booking: ConfirmedBooking) => void;
 }
 
-type PaymentMethod = 'upi' | 'card' | 'netbanking';
-
 export default function VenueBookingView({
   event,
   venueChoice,
@@ -52,7 +46,10 @@ export default function VenueBookingView({
   onBookingConfirmed,
 }: VenueBookingViewProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [activePreset, setActivePreset] = useState<'overview' | 'front' | 'seat' | null>('overview');
+  const [serverBookedIds, setServerBookedIds] = useState<string[]>([]);
+  const [activePreset, setActivePreset] = useState<'overview' | 'front' | 'seat' | null>(
+    'overview'
+  );
   const [seatedSeatId, setSeatedSeatId] = useState<string | null>(null);
   const [cameraCommand, setCameraCommand] = useState<CameraCommand>({
     mode: 'overview',
@@ -60,21 +57,39 @@ export default function VenueBookingView({
   });
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
 
-  // 2-step checkout state: payment -> issued digital ticket
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi');
   const [issuedTicket, setIssuedTicket] = useState<ConfirmedBooking | null>(null);
 
   const slotKey = `${event.id}::${venueChoice.id}::${showtime}`;
 
+  // Sync any booked seats locked on the server for this showtime
+  useEffect(() => {
+    let active = true;
+    fetch(
+      `/api/slots/${encodeURIComponent(event.id)}/${encodeURIComponent(
+        venueChoice.id
+      )}/booked?showtime=${encodeURIComponent(showtime)}`
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.ok && Array.isArray(data.seatIds)) {
+          setServerBookedIds(data.seatIds);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [event.id, venueChoice.id, showtime]);
+
+  const mergedBookedSet = useMemo(
+    () => new Set([...bookedSeatIds, ...serverBookedIds]),
+    [bookedSeatIds, serverBookedIds]
+  );
+
   const baseSeats = useMemo(
-    () =>
-      generateVenueSeats(
-        event.venueType,
-        slotKey,
-        new Set(bookedSeatIds)
-      ),
-    [event.venueType, slotKey, bookedSeatIds]
+    () => generateVenueSeats(event.venueType, slotKey, mergedBookedSet),
+    [event.venueType, slotKey, mergedBookedSet]
   );
 
   const displaySeats: SeatData[] = useMemo(() => {
@@ -100,15 +115,9 @@ export default function VenueBookingView({
     [displaySeats]
   );
 
-  const pricing = useMemo(
-    () => calculatePricing(selectedSeats),
-    [selectedSeats]
-  );
+  const pricing = useMemo(() => calculatePricing(selectedSeats), [selectedSeats]);
 
-  const tiers = useMemo(
-    () => getVenueTiers(event.venueType),
-    [event.venueType]
-  );
+  const tiers = useMemo(() => getVenueTiers(event.venueType), [event.venueType]);
 
   const camLabels = useMemo(
     () => getVenueCameraLabels(event.venueType),
@@ -122,11 +131,16 @@ export default function VenueBookingView({
       ? 'stadium'
       : 'arena';
 
+  const primaryCtaClass =
+    event.venueType === 'cinema'
+      ? 'bg-rose-600 hover:bg-rose-500 text-white'
+      : event.venueType === 'football'
+      ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+      : 'bg-blue-600 hover:bg-blue-500 text-white';
+
   const handleToggleSeat = (seatId: string) => {
     setSelectedIds((prev) =>
-      prev.includes(seatId)
-        ? prev.filter((id) => id !== seatId)
-        : [...prev, seatId]
+      prev.includes(seatId) ? prev.filter((id) => id !== seatId) : [...prev, seatId]
     );
   };
 
@@ -185,27 +199,11 @@ export default function VenueBookingView({
     setCameraCommand((prev) => ({ mode: 'overview', seq: prev.seq + 1 }));
   };
 
-  const handleCompletePayment = () => {
-    if (selectedSeats.length === 0) return;
-
-    const confirmed: ConfirmedBooking = {
-      bookingId: generateBookingId('MRD'),
-      eventId: event.id,
-      eventTitle: event.title,
-      venueId: venueChoice.id,
-      venueName: venueChoice.name,
-      venueAreaTag: venueChoice.areaTag,
-      venueType: event.venueType,
-      showtime,
-      seats: selectedSeats.map((s) => ({ ...s, status: 'booked' })),
-      pricing,
-      createdAt: new Date().toLocaleTimeString('en-IN', {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-    };
-
+  const handleBookingSuccess = (confirmed: ConfirmedBooking) => {
     onBookingConfirmed(confirmed);
+    setServerBookedIds((prev) =>
+      Array.from(new Set([...prev, ...confirmed.seats.map((s) => s.id)]))
+    );
     setSelectedIds([]);
     setSeatedSeatId(null);
     setMobileSheetOpen(false);
@@ -230,31 +228,33 @@ export default function VenueBookingView({
         onUserOrbit={() => setActivePreset(null)}
       />
 
-      {/* Top-Left Compact Floating Venue Header */}
-      <header className="pointer-events-none fixed left-3 right-3 top-3 z-20 lg:left-6 lg:right-auto lg:top-5 lg:max-w-[calc(100vw-400px)]">
+      {/* Top-Left Crisp White Floating Venue Header */}
+      <header className="pointer-events-none fixed left-3 right-3 top-3 z-20 lg:left-6 lg:right-auto lg:top-5 lg:max-w-[calc(100vw-408px)]">
         <div className="flex items-start gap-2 sm:gap-3">
           <button
             type="button"
             data-testid="back-to-events-btn"
             onClick={onBack}
-            className="pointer-events-auto inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-white/14 bg-[#0b101c]/94 px-3 py-2 text-xs font-semibold text-slate-100 whitespace-nowrap shadow-lg hover:bg-white/12 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            className="pointer-events-auto inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white/95 px-3.5 py-2 text-xs font-bold text-slate-900 whitespace-nowrap shadow-lg hover:bg-slate-100 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Events</span>
           </button>
 
-          <div className="pointer-events-auto min-w-0 flex-1 rounded-xl border border-white/12 bg-[#0b101c]/92 px-3 py-2 shadow-lg sm:flex-initial sm:px-4 sm:py-2.5">
-            <h1 className="font-display text-sm font-bold tracking-tight text-slate-50 sm:text-xl leading-tight truncate">
+          <div className="pointer-events-auto min-w-0 flex-1 rounded-xl border border-slate-200/90 bg-white/95 px-3.5 py-2 text-slate-900 shadow-lg sm:flex-initial sm:px-4 sm:py-2.5">
+            <h1 className="font-display text-sm font-bold tracking-tight text-slate-950 sm:text-lg leading-tight truncate">
               {event.title}
             </h1>
-            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-300 sm:mt-1 sm:text-xs truncate">
-              <span className="truncate font-medium text-slate-200">{venueShortName}</span>
-              <span aria-hidden="true" className="text-slate-500">·</span>
-              <span className="font-mono text-amber-300 shrink-0">{showtime}</span>
-              <span aria-hidden="true" className="hidden sm:inline text-slate-500">·</span>
+            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-600 sm:mt-1 sm:text-xs truncate">
+              <span className="truncate font-semibold text-slate-800">{venueShortName}</span>
+              <span aria-hidden="true" className="text-slate-400">·</span>
+              <span className="font-mono font-semibold text-rose-700 shrink-0">
+                {showtime}
+              </span>
+              <span aria-hidden="true" className="hidden sm:inline text-slate-400">·</span>
               <span
                 id="available-count-label"
-                className="hidden sm:inline tabular-nums text-slate-300 shrink-0"
+                className="hidden sm:inline tabular-nums text-slate-600 shrink-0"
               >
                 {availableCount} / {displaySeats.length} available
               </span>
@@ -272,8 +272,8 @@ export default function VenueBookingView({
                       aria-pressed={isCurrent}
                       className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                         isCurrent
-                          ? 'bg-amber-500 text-slate-950'
-                          : 'bg-white/6 text-slate-300 hover:bg-white/12'
+                          ? 'bg-slate-950 text-white'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                       }`}
                     >
                       {st}
@@ -286,21 +286,21 @@ export default function VenueBookingView({
         </div>
       </header>
 
-      {/* Desktop Camera Presets Bar (Bottom-Center of 3D Stage) */}
+      {/* Desktop Camera Presets Bar (Obsidian Contrast Pill-Free Dock) */}
       <div
         role="region"
         aria-label="Camera views"
-        className="pointer-events-auto hidden lg:flex fixed bottom-5 left-[calc((100vw-376px)/2)] z-20 -translate-x-1/2 flex-col items-center gap-2 max-w-[calc(100vw-400px)]"
+        className="pointer-events-auto hidden lg:flex fixed bottom-5 left-[calc((100vw-384px)/2)] z-20 -translate-x-1/2 flex-col items-center gap-2 max-w-[calc(100vw-408px)]"
       >
-        <div className="flex items-center gap-1.5 rounded-2xl border border-white/12 bg-[#0b101c]/94 p-1.5 shadow-2xl">
+        <div className="flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#0e1526]/95 p-1.5 shadow-2xl">
           <button
             type="button"
             data-preset="overview"
             onClick={() => handleCameraPreset('overview')}
             className={`inline-flex items-center rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
               activePreset === 'overview'
-                ? 'border border-sky-400/40 bg-sky-500/20 text-sky-100'
-                : 'border border-transparent text-slate-300 hover:bg-white/8 hover:text-white'
+                ? 'bg-sky-500 text-white'
+                : 'text-slate-300 hover:bg-white/10 hover:text-white'
             }`}
           >
             {camLabels.overview}
@@ -312,8 +312,8 @@ export default function VenueBookingView({
             onClick={() => handleCameraPreset('front')}
             className={`inline-flex items-center rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
               activePreset === 'front'
-                ? 'border border-sky-400/40 bg-sky-500/20 text-sky-100'
-                : 'border border-transparent text-slate-300 hover:bg-white/8 hover:text-white'
+                ? 'bg-sky-500 text-white'
+                : 'text-slate-300 hover:bg-white/10 hover:text-white'
             }`}
           >
             {camLabels.front}
@@ -324,7 +324,7 @@ export default function VenueBookingView({
               type="button"
               data-testid="leave-seat-btn"
               onClick={handleLeaveSeat}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/60 bg-amber-500/25 px-3.5 py-2 text-xs font-semibold text-amber-100 whitespace-nowrap hover:bg-amber-500/35 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 whitespace-nowrap hover:bg-amber-400 transition-colors cursor-pointer"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Leave Seat ({seatedSeatId})</span>
@@ -339,7 +339,7 @@ export default function VenueBookingView({
               className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
                 selectedSeats.length === 0
                   ? 'cursor-not-allowed text-slate-500 opacity-50'
-                  : 'cursor-pointer border border-transparent text-amber-200 hover:bg-amber-500/15'
+                  : 'cursor-pointer bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
               }`}
             >
               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
@@ -348,7 +348,7 @@ export default function VenueBookingView({
           )}
 
           {!isSeatedMode && (
-            <div className="flex items-center gap-0.5 border-l border-white/10 pl-1.5 ml-0.5">
+            <div className="flex items-center gap-0.5 border-l border-white/15 pl-1.5 ml-0.5">
               <button
                 type="button"
                 aria-label="Zoom in"
@@ -369,38 +369,38 @@ export default function VenueBookingView({
           )}
         </div>
 
-        <p className="rounded-md bg-[#070a12]/80 px-3 py-1 text-xs text-slate-300">
+        <p className="rounded-lg bg-[#0e1526]/85 px-3 py-1 text-xs text-slate-200">
           {isSeatedMode
             ? `Human-Eye Seat View (${seatedSeatId}) · Click "Leave Seat" or any overview button to exit`
             : `${venueChoice.hallOrGround} · Drag to orbit · Scroll to zoom · Click any blue seat`}
         </p>
       </div>
 
-      {/* Desktop Right-Side Booking Panel */}
+      {/* Desktop Right-Side White + Obsidian Booking Panel */}
       <aside
         aria-label="Desktop seat booking summary"
-        className="hidden lg:flex fixed bottom-4 right-4 top-4 z-20 w-[352px] flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#0b101c]/95 shadow-2xl"
+        className="hidden lg:flex fixed bottom-4 right-4 top-4 z-20 w-[356px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl"
       >
-        <div className="shrink-0 border-b border-white/10 px-5 py-4">
+        <div className="shrink-0 bg-[#0e1526] px-5 py-4 text-white">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-semibold text-slate-50">
+            <h2 className="font-display text-lg font-bold text-white">
               Seat Selection
             </h2>
-            <span className="text-xs text-slate-400 tabular-nums">
+            <span className="font-mono text-xs text-amber-300 tabular-nums">
               {selectedSeats.length} selected
             </span>
           </div>
-          <p className="mt-0.5 text-xs text-slate-400 truncate">
+          <p className="mt-0.5 text-xs text-slate-300 truncate">
             {venueChoice.name} · {venueChoice.areaTag}
           </p>
         </div>
 
-        <div className="shrink-0 border-b border-white/10 px-5 py-3.5">
-          <div className="flex items-center justify-between gap-2 text-xs text-slate-300">
+        <div className="shrink-0 border-b border-slate-200 bg-slate-50 px-5 py-3.5">
+          <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-700">
             <span className="inline-flex items-center gap-1.5">
               <span
                 aria-hidden="true"
-                className="h-3 w-3 rounded-[3px] bg-[#1d8cf8]"
+                className="h-3 w-3 rounded-[3px] bg-[#0ea5e9]"
               />
               Available
             </span>
@@ -414,17 +414,17 @@ export default function VenueBookingView({
             <span className="inline-flex items-center gap-1.5">
               <span
                 aria-hidden="true"
-                className="h-3 w-3 rounded-[3px] border border-white/15 bg-[#5c2831]"
+                className="h-3 w-3 rounded-[3px] bg-[#6b1d2f]"
               />
               Booked
             </span>
           </div>
 
-          <div className="mt-2.5 flex items-center justify-between border-t border-white/6 pt-2.5 text-[11px] text-slate-400 tabular-nums">
+          <div className="mt-2.5 flex items-center justify-between border-t border-slate-200 pt-2.5 text-[11px] text-slate-600 tabular-nums">
             {tiers.map((tier) => (
               <span key={tier.key}>
                 {tier.shortLabel}{' '}
-                <strong className="font-mono font-semibold text-slate-100">
+                <strong className="font-mono font-bold text-slate-950">
                   {formatINR(tier.price)}
                 </strong>
               </span>
@@ -432,41 +432,41 @@ export default function VenueBookingView({
           </div>
         </div>
 
-        <div className="dark-scroll min-h-0 flex-1 overflow-y-auto px-5 py-3">
+        <div className="light-scroll min-h-0 flex-1 overflow-y-auto px-5 py-3">
           {selectedSeats.length === 0 ? (
-            <div className="flex h-full min-h-[150px] flex-col items-center justify-center gap-3 text-center text-slate-400">
-              <Armchair className="h-6 w-6 text-slate-500" aria-hidden="true" />
-              <p className="max-w-[24ch] text-sm leading-relaxed">
+            <div className="flex h-full min-h-[150px] flex-col items-center justify-center gap-3 text-center text-slate-500">
+              <Armchair className="h-6 w-6 text-slate-400" aria-hidden="true" />
+              <p className="max-w-[24ch] text-sm leading-relaxed text-slate-600">
                 Click any available seat in the 3D {venueNoun} to add it here.
               </p>
               <button
                 type="button"
                 data-testid="best-available-btn"
                 onClick={handleBestAvailable}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200 whitespace-nowrap hover:bg-emerald-500/25 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-600/30 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 whitespace-nowrap hover:bg-emerald-100 transition-colors cursor-pointer"
               >
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <Sparkles className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
                 <span>Best Available</span>
               </button>
             </div>
           ) : (
-            <ul className="divide-y divide-white/8" aria-live="polite">
+            <ul className="divide-y divide-slate-100" aria-live="polite">
               {selectedSeats.map((seat) => (
                 <li
                   key={seat.id}
                   className="flex items-center justify-between gap-2 py-2.5"
                 >
                   <div className="min-w-0">
-                    <div className="font-mono text-sm font-semibold text-slate-50">
+                    <div className="font-mono text-sm font-bold text-slate-950">
                       {seat.id}
                     </div>
-                    <div className="text-xs text-slate-400 truncate">
+                    <div className="text-xs text-slate-500 truncate">
                       {seat.section}
                     </div>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2">
-                    <span className="font-mono text-xs font-semibold text-amber-200 tabular-nums">
+                    <span className="font-mono text-xs font-bold text-slate-900 tabular-nums">
                       {formatINR(seat.price)}
                     </span>
                     <button
@@ -476,8 +476,8 @@ export default function VenueBookingView({
                       onClick={() => handleCameraPreset('seat', seat.id)}
                       className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
                         seatedSeatId === seat.id
-                          ? 'border-amber-400 bg-amber-500/25 text-amber-200'
-                          : 'border-white/10 bg-white/5 text-amber-300 hover:bg-amber-500/20'
+                          ? 'border-amber-500 bg-amber-500 text-slate-950'
+                          : 'border-slate-200 bg-slate-50 text-amber-600 hover:bg-amber-50'
                       }`}
                     >
                       <Eye className="h-3.5 w-3.5" />
@@ -486,7 +486,7 @@ export default function VenueBookingView({
                       type="button"
                       aria-label={`Remove seat ${seat.id}`}
                       onClick={() => handleToggleSeat(seat.id)}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-300 hover:border-rose-400/50 hover:bg-rose-500/20 hover:text-rose-200 transition-colors cursor-pointer"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-500 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -497,23 +497,23 @@ export default function VenueBookingView({
           )}
         </div>
 
-        <div className="shrink-0 border-t border-white/10 bg-[#070a12]/70 px-5 py-4">
-          <div className="space-y-1.5 text-xs text-slate-400">
+        <div className="shrink-0 border-t border-slate-200 bg-slate-50 px-5 py-4">
+          <div className="space-y-1.5 text-xs text-slate-600">
             <div className="flex items-center justify-between">
               <span>Subtotal</span>
-              <span className="font-mono text-slate-100 tabular-nums">
+              <span className="font-mono font-medium text-slate-900 tabular-nums">
                 {formatINR(pricing.subtotal)}
               </span>
             </div>
             <div className="flex items-center justify-between">
               <span>Booking Fee (10%)</span>
-              <span className="font-mono text-slate-100 tabular-nums">
+              <span className="font-mono font-medium text-slate-900 tabular-nums">
                 {formatINR(pricing.bookingFee)}
               </span>
             </div>
-            <div className="flex items-center justify-between border-t border-white/10 pt-2 text-sm font-semibold text-slate-50">
+            <div className="flex items-center justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-950">
               <span>Total</span>
-              <span className="font-mono text-base font-bold text-amber-400 tabular-nums">
+              <span className="font-mono text-base font-bold text-rose-600 tabular-nums">
                 {formatINR(pricing.total)}
               </span>
             </div>
@@ -524,27 +524,26 @@ export default function VenueBookingView({
             data-testid="confirm-booking-btn"
             disabled={selectedSeats.length === 0}
             onClick={() => setPaymentModalOpen(true)}
-            className="mt-3.5 w-full rounded-xl bg-amber-500 py-3 text-sm font-bold text-slate-950 transition-all hover:bg-amber-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-white/8 disabled:text-slate-500 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+            className={`mt-3.5 w-full rounded-xl py-3 text-sm font-bold shadow-sm transition-all active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${primaryCtaClass}`}
           >
             Proceed to Payment
           </button>
         </div>
       </aside>
 
-      {/* Mobile-First Thumb-Zone Dock & Expandable Seat Sheet (< lg) */}
+      {/* Mobile-First Thumb-Zone Dock & Expandable White Seat Sheet (< lg) */}
       <div className="fixed bottom-2.5 left-2.5 right-2.5 z-20 flex flex-col gap-2 lg:hidden">
-        {/* Compact Thumb Camera + Zoom Strip */}
         <div
           role="region"
           aria-label="Mobile camera controls"
-          className="flex items-center justify-between gap-1 rounded-2xl border border-white/12 bg-[#0b101c]/94 p-1 shadow-xl"
+          className="flex items-center justify-between gap-1 rounded-2xl border border-white/15 bg-[#0e1526]/95 p-1 shadow-xl"
         >
           <button
             type="button"
             onClick={() => handleCameraPreset('overview')}
             className={`min-h-[38px] flex-1 rounded-xl px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
               activePreset === 'overview'
-                ? 'bg-sky-500/20 text-sky-100 border border-sky-400/40'
+                ? 'bg-sky-500 text-white'
                 : 'text-slate-300'
             }`}
           >
@@ -555,7 +554,7 @@ export default function VenueBookingView({
             onClick={() => handleCameraPreset('front')}
             className={`min-h-[38px] flex-1 rounded-xl px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
               activePreset === 'front'
-                ? 'bg-sky-500/20 text-sky-100 border border-sky-400/40'
+                ? 'bg-sky-500 text-white'
                 : 'text-slate-300'
             }`}
           >
@@ -566,7 +565,7 @@ export default function VenueBookingView({
             <button
               type="button"
               onClick={handleLeaveSeat}
-              className="inline-flex min-h-[38px] flex-[1.4] items-center justify-center gap-1 rounded-xl border border-amber-400/60 bg-amber-500/25 px-2.5 py-1.5 text-[11px] font-semibold text-amber-100 whitespace-nowrap"
+              className="inline-flex min-h-[38px] flex-[1.4] items-center justify-center gap-1 rounded-xl bg-amber-500 px-2.5 py-1.5 text-[11px] font-bold text-slate-950 whitespace-nowrap"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Leave ({seatedSeatId})</span>
@@ -580,7 +579,7 @@ export default function VenueBookingView({
                 className={`inline-flex min-h-[38px] flex-[1.2] items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap ${
                   selectedSeats.length === 0
                     ? 'text-slate-500 opacity-50'
-                    : 'text-amber-200 bg-amber-500/15'
+                    : 'text-amber-300 bg-amber-500/20'
                 }`}
               >
                 <Eye className="h-3.5 w-3.5" aria-hidden="true" />
@@ -590,7 +589,7 @@ export default function VenueBookingView({
                 type="button"
                 aria-label="Zoom in"
                 onClick={() => handleCameraPreset('zoomIn')}
-                className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl text-slate-300 bg-white/5"
+                className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl text-slate-200 bg-white/10"
               >
                 <Plus className="h-3.5 w-3.5" />
               </button>
@@ -598,7 +597,7 @@ export default function VenueBookingView({
                 type="button"
                 aria-label="Zoom out"
                 onClick={() => handleCameraPreset('zoomOut')}
-                className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl text-slate-300 bg-white/5"
+                className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl text-slate-200 bg-white/10"
               >
                 <Minus className="h-3.5 w-3.5" />
               </button>
@@ -606,15 +605,15 @@ export default function VenueBookingView({
           )}
         </div>
 
-        {/* Expandable Mobile Seat Details Sheet */}
+        {/* Expandable Crisp White Seat Details Sheet */}
         {mobileSheetOpen && (
-          <div className="flex max-h-[48vh] flex-col overflow-hidden rounded-2xl border border-white/14 bg-[#0b101c]/96 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+          <div className="flex max-h-[48vh] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl">
+            <div className="flex items-center justify-between bg-[#0e1526] px-4 py-3 text-white">
               <div>
-                <p className="font-display text-sm font-bold text-slate-50">
+                <p className="font-display text-sm font-bold text-white">
                   {venueChoice.name}
                 </p>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-300">
                   {availableCount} / {displaySeats.length} seats open
                 </p>
               </div>
@@ -622,14 +621,14 @@ export default function VenueBookingView({
                 type="button"
                 onClick={() => setMobileSheetOpen(false)}
                 aria-label="Collapse seat list"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-300"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-slate-200"
               >
                 <ChevronDown className="h-4 w-4" />
               </button>
             </div>
 
             {venueChoice.showtimes.length > 1 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto border-b border-white/10 px-4 py-2.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-200 px-4 py-2.5">
                 {venueChoice.showtimes.map((st) => {
                   const isCurrent = st === showtime;
                   return (
@@ -639,8 +638,8 @@ export default function VenueBookingView({
                       onClick={() => handleSwitchShowtime(st)}
                       className={`min-h-[34px] rounded-lg px-3 py-1 font-mono text-xs font-semibold whitespace-nowrap ${
                         isCurrent
-                          ? 'bg-amber-500 text-slate-950'
-                          : 'bg-white/6 text-slate-300'
+                          ? 'bg-slate-950 text-white'
+                          : 'bg-slate-100 text-slate-700'
                       }`}
                     >
                       {st}
@@ -650,46 +649,46 @@ export default function VenueBookingView({
               </div>
             )}
 
-            <div className="flex items-center justify-between border-b border-white/10 px-4 py-2.5 text-[11px] text-slate-400 tabular-nums">
+            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-[11px] text-slate-600 tabular-nums">
               {tiers.map((tier) => (
                 <span key={tier.key}>
                   {tier.shortLabel}{' '}
-                  <strong className="font-mono text-slate-100">
+                  <strong className="font-mono text-slate-950">
                     {formatINR(tier.price)}
                   </strong>
                 </span>
               ))}
             </div>
 
-            <div className="dark-scroll min-h-0 flex-1 overflow-y-auto px-4 py-2">
+            <div className="light-scroll min-h-0 flex-1 overflow-y-auto px-4 py-2">
               {selectedSeats.length === 0 ? (
-                <div className="py-4 text-center text-xs text-slate-400">
+                <div className="py-4 text-center text-xs text-slate-500">
                   Tap any blue seat in the 3D {venueNoun} or pick Best Available below.
                 </div>
               ) : (
-                <ul className="divide-y divide-white/8">
+                <ul className="divide-y divide-slate-100">
                   {selectedSeats.map((seat) => (
                     <li
                       key={seat.id}
                       className="flex items-center justify-between gap-2 py-2.5"
                     >
                       <div>
-                        <span className="font-mono text-sm font-semibold text-slate-50">
+                        <span className="font-mono text-sm font-bold text-slate-950">
                           {seat.id}
                         </span>
-                        <span className="ml-2 text-xs text-slate-400">
+                        <span className="ml-2 text-xs text-slate-500">
                           {seat.section}
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-amber-200">
+                        <span className="font-mono text-xs font-bold text-slate-900">
                           {formatINR(seat.price)}
                         </span>
                         <button
                           type="button"
                           aria-label={`View sightline from seat ${seat.id}`}
                           onClick={() => handleCameraPreset('seat', seat.id)}
-                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-amber-300"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-amber-600"
                         >
                           <Eye className="h-4 w-4" />
                         </button>
@@ -697,7 +696,7 @@ export default function VenueBookingView({
                           type="button"
                           aria-label={`Remove seat ${seat.id}`}
                           onClick={() => handleToggleSeat(seat.id)}
-                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-300"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-500"
                         >
                           <X className="h-4 w-4" />
                         </button>
@@ -710,23 +709,23 @@ export default function VenueBookingView({
           </div>
         )}
 
-        {/* Slim Always-Accessible Mobile Bottom Action Bar */}
+        {/* Slim Always-Accessible Mobile White Bottom Action Bar */}
         <aside
           aria-label="Mobile seat checkout bar"
-          className="flex items-center justify-between gap-2.5 rounded-2xl border border-white/14 bg-[#0b101c]/96 px-3.5 py-2.5 shadow-2xl"
+          className="flex items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-slate-900 shadow-2xl"
         >
           <button
             type="button"
             onClick={() => setMobileSheetOpen((v) => !v)}
             aria-expanded={mobileSheetOpen}
-            className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 rounded-xl bg-white/[0.04] px-3 py-1.5 text-left"
+            className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 rounded-xl bg-slate-100 px-3 py-1.5 text-left"
           >
             <div className="min-w-0">
               {selectedSeats.length === 0 ? (
                 <>
-                  <div className="flex items-center gap-2 text-[11px] text-slate-300">
+                  <div className="flex items-center gap-2 text-[11px] font-medium text-slate-700">
                     <span className="inline-flex items-center gap-1">
-                      <span className="h-2 w-2 rounded-full bg-[#1d8cf8]" />
+                      <span className="h-2 w-2 rounded-full bg-[#0ea5e9]" />
                       Open
                     </span>
                     <span className="inline-flex items-center gap-1">
@@ -734,29 +733,29 @@ export default function VenueBookingView({
                       You
                     </span>
                     <span className="inline-flex items-center gap-1">
-                      <span className="h-2 w-2 rounded-full bg-[#5c2831]" />
+                      <span className="h-2 w-2 rounded-full bg-[#6b1d2f]" />
                       Sold
                     </span>
                   </div>
-                  <p className="text-xs font-medium text-slate-400 truncate">
+                  <p className="text-xs font-medium text-slate-500 truncate">
                     Tap seat or details
                   </p>
                 </>
               ) : (
                 <>
-                  <p className="font-mono text-sm font-bold text-amber-400 tabular-nums">
+                  <p className="font-mono text-sm font-bold text-rose-600 tabular-nums">
                     {formatINR(pricing.total)}
                   </p>
-                  <p className="text-[11px] text-slate-300 truncate">
+                  <p className="text-[11px] text-slate-600 truncate">
                     {selectedSeats.map((s) => s.id).join(', ')} (incl. 10% fee)
                   </p>
                 </>
               )}
             </div>
             {mobileSheetOpen ? (
-              <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+              <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
             ) : (
-              <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
+              <ChevronUp className="h-4 w-4 shrink-0 text-slate-500" />
             )}
           </button>
 
@@ -764,7 +763,7 @@ export default function VenueBookingView({
             <button
               type="button"
               onClick={handleBestAvailable}
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/20 px-3.5 py-2 text-xs font-bold text-emerald-200 whitespace-nowrap"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white whitespace-nowrap shadow-xs"
             >
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Best Seat</span>
@@ -773,7 +772,7 @@ export default function VenueBookingView({
             <button
               type="button"
               onClick={() => setPaymentModalOpen(true)}
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 whitespace-nowrap"
+              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold whitespace-nowrap shadow-xs ${primaryCtaClass}`}
             >
               <span>Pay Now</span>
             </button>
@@ -781,115 +780,19 @@ export default function VenueBookingView({
         </aside>
       </div>
 
-      {/* Step 1: Payment Confirmation Modal */}
-      {paymentModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 sm:items-center sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="payment-modal-title"
-        >
-          <div className="w-full max-w-md overflow-hidden rounded-t-3xl border border-white/14 bg-[#0d1322] shadow-2xl sm:rounded-2xl">
-            <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
-              <div>
-                <h3
-                  id="payment-modal-title"
-                  className="font-display text-lg font-bold text-slate-50"
-                >
-                  Complete Payment
-                </h3>
-                <p className="mt-0.5 text-xs text-slate-400 truncate">
-                  {event.title} · {venueShortName} · {showtime}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPaymentModalOpen(false)}
-                aria-label="Cancel payment"
-                className="rounded-lg border border-white/10 bg-white/5 p-2 text-slate-300 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      {/* Step 1 + Step 2: Phone OTP Verification & Payment Modal */}
+      <SecureCheckoutModal
+        isOpen={paymentModalOpen}
+        event={event}
+        venueChoice={venueChoice}
+        showtime={showtime}
+        selectedSeats={selectedSeats}
+        pricing={pricing}
+        onClose={() => setPaymentModalOpen(false)}
+        onSuccess={handleBookingSuccess}
+      />
 
-            <div className="px-6 py-5">
-              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5">
-                <div className="flex items-center justify-between text-xs text-slate-400">
-                  <span>Seats ({selectedSeats.length})</span>
-                  <span className="font-mono font-semibold text-slate-100">
-                    {selectedSeats.map((s) => s.id).join(', ')}
-                  </span>
-                </div>
-                <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
-                  <span>Subtotal + 10% Fee</span>
-                  <span className="font-mono text-slate-200 tabular-nums">
-                    {formatINR(pricing.subtotal)} + {formatINR(pricing.bookingFee)}
-                  </span>
-                </div>
-                <div className="mt-2.5 flex items-center justify-between border-t border-white/10 pt-2.5 text-sm font-bold text-slate-50">
-                  <span>Amount Payable</span>
-                  <span className="font-mono text-lg text-amber-400 tabular-nums">
-                    {formatINR(pricing.total)}
-                  </span>
-                </div>
-              </div>
-
-              <div className="mt-5">
-                <p className="mb-2 text-xs font-medium text-slate-400">
-                  Select Payment Method
-                </p>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { id: 'upi' as const, label: 'UPI / QR', icon: Smartphone },
-                    { id: 'card' as const, label: 'Card', icon: CreditCard },
-                    { id: 'netbanking' as const, label: 'Wallet', icon: Wallet },
-                  ].map((m) => {
-                    const Icon = m.icon;
-                    const active = paymentMethod === m.id;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setPaymentMethod(m.id)}
-                        aria-pressed={active}
-                        className={`flex min-h-[56px] flex-col items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-semibold transition-colors cursor-pointer ${
-                          active
-                            ? 'border-amber-400/60 bg-amber-500/15 text-amber-200'
-                            : 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]'
-                        }`}
-                      >
-                        <Icon className="h-4 w-4" aria-hidden="true" />
-                        <span>{m.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex gap-2.5 border-t border-white/10 px-6 py-4">
-              <button
-                type="button"
-                onClick={() => setPaymentModalOpen(false)}
-                className="min-h-[46px] rounded-xl border border-white/14 bg-white/6 px-4 py-3 text-sm font-semibold text-slate-200 hover:bg-white/12 transition-colors cursor-pointer"
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                data-testid="payment-done-btn"
-                onClick={handleCompletePayment}
-                className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-bold text-slate-950 hover:bg-emerald-400 active:scale-[0.99] transition-all cursor-pointer"
-              >
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                <span>Payment Done · Get Ticket</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Step 2: Paid Digital E-Ticket Pass Modal */}
+      {/* Step 3: Paid Digital E-Ticket Pass Modal */}
       {issuedTicket && (
         <TicketPassModal
           booking={issuedTicket}

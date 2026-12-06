@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Outfit", system-ui, -apple-system, sans-serif;
@@ -9,8 +10,8 @@
 @layer base {
   html,
   body {
-    background-color: #070a12;
-    color: #f8fafc;
+    background-color: #f4f6fb;
+    color: #0f172a;
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
   }
@@ -20,16 +21,38 @@
   h3 {
     font-family: var(--font-display);
   }
+
+  h1,
+  h2 {
+    text-wrap: balance;
+  }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Clean slim scrollbars for dark booking panels */
+.light-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(15, 23, 42, 0.2) transparent;
+}
+
+.light-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.light-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.light-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(15, 23, 42, 0.2);
+  border-radius: 9999px;
+}
+
 .dark-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
 }
 
 .dark-scroll::-webkit-scrollbar {
@@ -41,6 +64,6 @@
 }
 
 .dark-scroll::-webkit-scrollbar-thumb {
-  background-color: rgba(255, 255, 255, 0.16);
+  background-color: rgba(255, 255, 255, 0.2);
   border-radius: 9999px;
 }
