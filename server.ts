@@ -12,10 +12,14 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
 
+const dataDir = path.resolve(__dirname, '.data');
 const app = express();
-const listingService = new PartnerListingService();
+const listingService = new PartnerListingService({
+  persistPath: path.join(dataDir, 'listings.json'),
+});
 const securityService = new BookingSecurityService({
   getEvents: () => listingService.getAllEventsForValidation(),
+  persistPath: path.join(dataDir, 'bookings.json'),
 });
 
 app.disable('x-powered-by');
@@ -261,6 +265,26 @@ app.post('/api/bookings/confirm', (req: Request, res: Response) => {
   const body = req.body ?? {};
   const result = securityService.confirmBooking({
     verificationToken: typeof body.verificationToken === 'string' ? body.verificationToken : '',
+    eventId: typeof body.eventId === 'string' ? body.eventId : '',
+    venueId: typeof body.venueId === 'string' ? body.venueId : '',
+    showtime: typeof body.showtime === 'string' ? body.showtime : '',
+    seatIds: Array.isArray(body.seatIds) ? body.seatIds : [],
+    paymentMethod: body.paymentMethod,
+  });
+
+  if (!result.ok) {
+    res.status(result.status).json({ ok: false, error: result.error });
+    return;
+  }
+
+  res.status(201).json({ ok: true, booking: result.booking });
+});
+
+// 6b. Instant Direct Booking Confirmation (No SMS OTP required)
+app.post('/api/bookings/direct', (req: Request, res: Response) => {
+  const body = req.body ?? {};
+  const result = securityService.confirmDirectBooking({
+    phone: typeof body.phone === 'string' ? body.phone : '',
     eventId: typeof body.eventId === 'string' ? body.eventId : '',
     venueId: typeof body.venueId === 'string' ? body.venueId : '',
     showtime: typeof body.showtime === 'string' ? body.showtime : '',

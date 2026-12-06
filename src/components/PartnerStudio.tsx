@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Building2, CheckCircle2, LogOut } from 'lucide-react';
 import type { EventCategory, EventItem, TierPrices, VenueVibeKey } from '../data/events';
+import { safeFetchJson } from '../utils/apiClient';
 import { formatINR } from '../utils/bookingLogic';
+import { isLocalFallbackToken, localGetListings } from '../utils/localFallback';
 import PartnerAuthCard from './partner/PartnerAuthCard';
 import PartnerCreateForm from './partner/PartnerCreateForm';
 import PartnerInventoryList from './partner/PartnerInventoryList';
@@ -64,14 +66,13 @@ export default function PartnerStudio({
 
   useEffect(() => {
     let active = true;
-    fetch('/api/admin/auth/status')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (active && data?.ok) {
-          setNeedsFirstRunClaim(Boolean(data.needsFirstRunClaim));
+    safeFetchJson<{ ok?: boolean; needsFirstRunClaim?: boolean }>('/api/admin/auth/status').then(
+      (res) => {
+        if (active && res.ok && res.data?.ok) {
+          setNeedsFirstRunClaim(Boolean(res.data.needsFirstRunClaim));
         }
-      })
-      .catch(() => {});
+      }
+    );
     return () => {
       active = false;
     };
@@ -80,26 +81,33 @@ export default function PartnerStudio({
   const partnerId = session?.partnerId;
 
   useEffect(() => {
-    if (!authToken || !partnerId) return;
+    if (!authToken || !partnerId || !session) return;
+    if (isLocalFallbackToken(authToken)) {
+      setListings(localGetListings(session));
+      setLoadingListings(false);
+      return;
+    }
+
     let active = true;
     setLoadingListings(true);
 
-    fetch('/api/partner/listings', {
-      headers: { Authorization: `Bearer ${authToken}` },
-    })
-      .then(async (res) => ({ status: res.status, ok: res.ok, data: await res.json() }))
-      .then(({ status, ok, data }) => {
+    safeFetchJson<{ ok?: boolean; listings?: ManagedListingView[]; events?: EventItem[] }>(
+      '/api/partner/listings',
+      {
+        headers: { Authorization: `Bearer ${authToken}` },
+      }
+    )
+      .then((res) => {
         if (!active) return;
-        if (ok && data.ok) {
-          setListings(data.listings || []);
-          if (Array.isArray(data.events)) {
-            callbacksRef.current.onCatalogUpdated(data.events);
+        if (res.ok && res.data?.ok) {
+          setListings(res.data.listings || []);
+          if (Array.isArray(res.data.events)) {
+            callbacksRef.current.onCatalogUpdated(res.data.events);
           }
-        } else if (status === 401) {
+        } else if (res.status === 401) {
           callbacksRef.current.onSignOut();
         }
       })
-      .catch(() => {})
       .finally(() => {
         if (active) setLoadingListings(false);
       });
@@ -107,76 +115,90 @@ export default function PartnerStudio({
     return () => {
       active = false;
     };
-  }, [authToken, partnerId]);
+  }, [authToken, partnerId, session]);
 
   const handleToggleStatus = async (item: ManagedListingView) => {
     if (!authToken) return;
     const nextStatus = item.status === 'live' ? 'paused' : 'live';
-    try {
-      const res = await fetch(`/api/partner/listings/${encodeURIComponent(item.venueId)}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: JSON.stringify({ status: nextStatus }),
-      });
-      const data = await res.json();
-      if (res.ok && data.ok) {
-        setListings((prev) => prev.map((l) => (l.venueId === item.venueId ? data.listing : l)));
-        if (Array.isArray(data.events)) onCatalogUpdated(data.events);
-      }
-    } catch {
-      // ignore transient error
+    if (isLocalFallbackToken(authToken)) {
+      setListings((prev) =>
+        prev.map((l) => (l.venueId === item.venueId ? { ...l, status: nextStatus } : l))
+      );
+      return;
+    }
+    const res = await safeFetchJson<{
+      ok?: boolean;
+      listing?: ManagedListingView;
+      events?: EventItem[];
+    }>(`/api/partner/listings/${encodeURIComponent(item.venueId)}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({ status: nextStatus }),
+    });
+    if (res.ok && res.data?.ok && res.data.listing) {
+      setListings((prev) => prev.map((l) => (l.venueId === item.venueId ? res.data!.listing! : l)));
+      if (Array.isArray(res.data.events)) onCatalogUpdated(res.data.events);
     }
   };
 
   const handleSavePrices = async (venueId: string, tierPrices: TierPrices): Promise<boolean> => {
     if (!authToken) return false;
     setFormError(null);
-    try {
-      const res = await fetch(`/api/partner/listings/${encodeURIComponent(venueId)}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: JSON.stringify({ tierPrices }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        setFormError(data.error || 'Failed to update ticket prices.');
-        return false;
-      }
-      setListings((prev) => prev.map((l) => (l.venueId === venueId ? data.listing : l)));
-      if (Array.isArray(data.events)) onCatalogUpdated(data.events);
-      setStatusMessage(`Updated ticket tier prices for ${data.listing.venueName}.`);
+    if (isLocalFallbackToken(authToken)) {
+      setListings((prev) =>
+        prev.map((l) => (l.venueId === venueId ? { ...l, tierPrices } : l))
+      );
+      setStatusMessage('Updated ticket tier prices.');
       return true;
-    } catch {
-      setFormError('Network error updating prices.');
+    }
+    const res = await safeFetchJson<{
+      ok?: boolean;
+      listing?: ManagedListingView;
+      events?: EventItem[];
+      error?: string;
+    }>(`/api/partner/listings/${encodeURIComponent(venueId)}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({ tierPrices }),
+    });
+    if (!res.ok || !res.data?.ok || !res.data.listing) {
+      setFormError(res.error || res.data?.error || 'Failed to update ticket prices.');
       return false;
     }
+    setListings((prev) => prev.map((l) => (l.venueId === venueId ? res.data!.listing! : l)));
+    if (Array.isArray(res.data.events)) onCatalogUpdated(res.data.events);
+    setStatusMessage(`Updated ticket tier prices for ${res.data.listing.venueName}.`);
+    return true;
   };
 
   const handleDeleteListing = async (item: ManagedListingView) => {
     if (!authToken) return;
     setFormError(null);
-    try {
-      const res = await fetch(`/api/partner/listings/${encodeURIComponent(item.venueId)}`, {
+    if (isLocalFallbackToken(authToken)) {
+      setListings((prev) => prev.filter((l) => l.venueId !== item.venueId));
+      setStatusMessage(`Removed "${item.venueName}" from live listings.`);
+      return;
+    }
+    const res = await safeFetchJson<{ ok?: boolean; events?: EventItem[]; error?: string }>(
+      `/api/partner/listings/${encodeURIComponent(item.venueId)}`,
+      {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${authToken}` },
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        setFormError(data.error || 'Could not remove listing.');
-        return;
       }
-      setListings((prev) => prev.filter((l) => l.venueId !== item.venueId));
-      if (Array.isArray(data.events)) onCatalogUpdated(data.events);
-      setStatusMessage(`Removed "${item.venueName}" from live listings.`);
-    } catch {
-      setFormError('Network error removing listing.');
+    );
+    if (!res.ok || !res.data?.ok) {
+      setFormError(res.error || res.data?.error || 'Could not remove listing.');
+      return;
     }
+    setListings((prev) => prev.filter((l) => l.venueId !== item.venueId));
+    if (Array.isArray(res.data.events)) onCatalogUpdated(res.data.events);
+    setStatusMessage(`Removed "${item.venueName}" from live listings.`);
   };
 
   const totalShowtimes = useMemo(
@@ -303,6 +325,7 @@ export default function PartnerStudio({
             <PartnerCreateForm
               events={events}
               authToken={authToken}
+              session={session}
               onError={(msg) => {
                 setFormError(msg || null);
                 if (msg) setStatusMessage(null);

@@ -201,7 +201,9 @@ export default function TicketPassModal({ booking, onClose }: TicketPassModalPro
             <div className="mt-3 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
               <span className="inline-flex items-center gap-1.5 font-semibold">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                OTP Verified: {booking.verifiedPhoneMasked}
+                {booking.verifiedPhoneMasked === 'Instant Pass'
+                  ? 'Verified Instant E-Ticket'
+                  : `Pass Holder: ${booking.verifiedPhoneMasked}`}
               </span>
               {booking.passSignature && (
                 <span className="font-mono text-[11px] text-emerald-700">

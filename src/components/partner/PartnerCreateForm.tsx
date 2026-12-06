@@ -6,11 +6,14 @@ import {
   type EventItem,
   type VenueVibeKey,
 } from '../../data/events';
-import type { ManagedListingView } from '../PartnerStudio';
+import { safeFetchJson } from '../../utils/apiClient';
+import { isLocalFallbackToken, localCreateListing } from '../../utils/localFallback';
+import type { ManagedListingView, PartnerSession } from '../PartnerStudio';
 
 interface PartnerCreateFormProps {
   events: EventItem[];
   authToken: string;
+  session: PartnerSession;
   onCreated: (listing: ManagedListingView, nextEvents: EventItem[] | undefined) => void;
   onError: (msg: string) => void;
 }
@@ -53,6 +56,7 @@ const CATEGORY_PRESETS: Record<
 export default function PartnerCreateForm({
   events,
   authToken,
+  session,
   onCreated,
   onError,
 }: PartnerCreateFormProps) {
@@ -115,44 +119,78 @@ export default function PartnerCreateForm({
       .filter(Boolean);
 
     try {
-      const res = await fetch('/api/partner/listings', {
+      const payload = {
+        mode,
+        existingEventId: mode === 'add_venue' ? existingEventId : undefined,
+        category,
+        title,
+        subtitle,
+        venueName,
+        areaId,
+        distanceKm: Number(distanceKm),
+        hallOrGround,
+        features,
+        vibe,
+        showtimes: parsedShowtimes,
+        tierPrices: {
+          front: Number(priceFront),
+          mid: Number(priceMid),
+          vip: Number(priceVip),
+        },
+      };
+
+      if (isLocalFallbackToken(authToken)) {
+        const localRes = localCreateListing(events, session, payload);
+        if (!localRes.ok || !localRes.listing) {
+          onError(localRes.error || 'Could not publish listing.');
+          return;
+        }
+        setTitle('');
+        setSubtitle('');
+        setVenueName('');
+        onCreated(localRes.listing, localRes.events);
+        return;
+      }
+
+      const res = await safeFetchJson<{
+        ok?: boolean;
+        listing?: ManagedListingView;
+        events?: EventItem[];
+        error?: string;
+      }>('/api/partner/listings', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${authToken}`,
         },
-        body: JSON.stringify({
-          mode,
-          existingEventId: mode === 'add_venue' ? existingEventId : undefined,
-          category,
-          title,
-          subtitle,
-          venueName,
-          areaId,
-          distanceKm: Number(distanceKm),
-          hallOrGround,
-          features,
-          vibe,
-          showtimes: parsedShowtimes,
-          tierPrices: {
-            front: Number(priceFront),
-            mid: Number(priceMid),
-            vip: Number(priceVip),
-          },
-        }),
+        body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!res.ok || !data.ok || !data.listing) {
-        onError(data.error || 'Could not publish listing.');
+
+      if (res.networkUnreachable) {
+        const localRes = localCreateListing(events, session, payload);
+        if (!localRes.ok || !localRes.listing) {
+          onError(localRes.error || 'Could not publish listing.');
+          return;
+        }
+        setTitle('');
+        setSubtitle('');
+        setVenueName('');
+        onCreated(localRes.listing, localRes.events);
+        return;
+      }
+
+      if (!res.ok || !res.data?.ok || !res.data.listing) {
+        onError(res.error || res.data?.error || 'Could not publish listing.');
         return;
       }
 
       setTitle('');
       setSubtitle('');
       setVenueName('');
-      onCreated(data.listing, Array.isArray(data.events) ? data.events : undefined);
-    } catch {
-      onError('Network error while publishing listing.');
+      onCreated(
+        res.data.listing,
+        Array.isArray(res.data.events) ? res.data.events : undefined
+      );
     } finally {
       setSubmitting(false);
     }

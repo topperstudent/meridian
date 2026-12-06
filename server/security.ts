@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { EVENTS, type EventItem, type VenueLocationOption } from '../src/data/events.ts';
 import {
   calculatePricing,
@@ -52,6 +54,15 @@ export interface VerifyOtpResult {
 
 export interface ConfirmBookingPayload {
   verificationToken: string;
+  eventId: string;
+  venueId: string;
+  showtime: string;
+  seatIds: string[];
+  paymentMethod: 'upi' | 'card' | 'netbanking';
+}
+
+export interface DirectBookingPayload {
+  phone?: string;
   eventId: string;
   venueId: string;
   showtime: string;
@@ -115,6 +126,7 @@ export interface SecurityStoreOptions {
   resendCooldownMs?: number;
   nowFn?: () => number;
   getEvents?: () => EventItem[];
+  persistPath?: string;
 }
 
 export class BookingSecurityService {
@@ -127,6 +139,7 @@ export class BookingSecurityService {
   private readonly resendCooldownMs: number;
   private readonly nowFn: () => number;
   private readonly getEventsFn: () => EventItem[];
+  private readonly persistPath?: string;
 
   private readonly challenges = new Map<string, OtpChallengeRecord>();
   private readonly sendRateBuckets = new Map<string, number[]>();
@@ -149,6 +162,51 @@ export class BookingSecurityService {
     this.resendCooldownMs = options.resendCooldownMs ?? 12 * 1000;
     this.nowFn = options.nowFn ?? (() => Date.now());
     this.getEventsFn = options.getEvents ?? (() => EVENTS);
+    this.persistPath = options.persistPath;
+    this.loadFromDisk();
+  }
+
+  private loadFromDisk(): void {
+    if (!this.persistPath) return;
+    try {
+      if (!fs.existsSync(this.persistPath)) return;
+      const raw = JSON.parse(fs.readFileSync(this.persistPath, 'utf8')) as {
+        bookedSeatsBySlot?: Record<string, string[]>;
+        confirmedBookings?: ConfirmedBooking[];
+      };
+      if (raw.bookedSeatsBySlot && typeof raw.bookedSeatsBySlot === 'object') {
+        for (const [slot, seats] of Object.entries(raw.bookedSeatsBySlot)) {
+          if (Array.isArray(seats)) {
+            this.bookedSeatsBySlot.set(slot, new Set(seats.filter((s) => typeof s === 'string')));
+          }
+        }
+      }
+      if (Array.isArray(raw.confirmedBookings)) {
+        for (const b of raw.confirmedBookings) {
+          if (b && typeof b.bookingId === 'string') {
+            this.confirmedBookings.set(b.bookingId, b);
+          }
+        }
+      }
+    } catch {
+      // ignore corrupt or unreadable persistence file
+    }
+  }
+
+  private saveToDisk(): void {
+    if (!this.persistPath) return;
+    try {
+      fs.mkdirSync(path.dirname(this.persistPath), { recursive: true });
+      const payload = {
+        bookedSeatsBySlot: Object.fromEntries(
+          Array.from(this.bookedSeatsBySlot.entries()).map(([k, v]) => [k, Array.from(v)])
+        ),
+        confirmedBookings: Array.from(this.confirmedBookings.values()),
+      };
+      fs.writeFileSync(this.persistPath, JSON.stringify(payload), 'utf8');
+    } catch {
+      // ignore write errors on ephemeral/read-only filesystems
+    }
   }
 
   private hashValue(value: string): string {
@@ -394,42 +452,90 @@ export class BookingSecurityService {
       return { ok: false, status: 401, error: tokenCheck.error ?? 'OTP verification required.' };
     }
 
-    const event: EventItem | undefined = this.getEventsFn().find((e) => e.id === payload.eventId);
+    return this.finalizeBooking({
+      eventId: payload.eventId,
+      venueId: payload.venueId,
+      showtime: payload.showtime,
+      seatIds: payload.seatIds,
+      paymentMethod: payload.paymentMethod,
+      maskedPhone: tokenCheck.maskedPhone,
+      phoneHash: tokenCheck.phoneHash ?? 'otp-verified',
+    });
+  }
+
+  public confirmDirectBooking(payload: DirectBookingPayload): ConfirmBookingResult {
+    if (!payload || typeof payload !== 'object') {
+      return { ok: false, status: 400, error: 'Invalid booking request.' };
+    }
+
+    const rawPhone = typeof payload.phone === 'string' ? payload.phone.trim() : '';
+    let maskedPhone = 'Instant Pass';
+    let phoneHash = 'direct-pass';
+    if (rawPhone.length > 0) {
+      const normalized = normalizePhoneNumber(rawPhone);
+      if (!normalized.valid) {
+        return { ok: false, status: 400, error: normalized.error };
+      }
+      maskedPhone = normalized.masked;
+      phoneHash = this.hashValue(`phone:${normalized.e164}`);
+    }
+
+    return this.finalizeBooking({
+      eventId: payload.eventId,
+      venueId: payload.venueId,
+      showtime: payload.showtime,
+      seatIds: payload.seatIds,
+      paymentMethod: payload.paymentMethod,
+      maskedPhone,
+      phoneHash,
+    });
+  }
+
+  private finalizeBooking(params: {
+    eventId: string;
+    venueId: string;
+    showtime: string;
+    seatIds: string[];
+    paymentMethod: 'upi' | 'card' | 'netbanking';
+    maskedPhone: string;
+    phoneHash: string;
+  }): ConfirmBookingResult {
+    const event: EventItem | undefined = this.getEventsFn().find((e) => e.id === params.eventId);
     if (!event) {
       return { ok: false, status: 404, error: 'Selected event not found.' };
     }
 
     const venue: VenueLocationOption | undefined = event.venues.find(
-      (v) => v.id === payload.venueId
+      (v) => v.id === params.venueId
     );
     if (!venue) {
       return { ok: false, status: 404, error: 'Selected theater or ground not found.' };
     }
 
-    if (typeof payload.showtime !== 'string' || !venue.showtimes.includes(payload.showtime)) {
+    if (typeof params.showtime !== 'string' || !venue.showtimes.includes(params.showtime)) {
       return { ok: false, status: 400, error: 'Invalid showtime for this venue.' };
     }
 
-    if (!['upi', 'card', 'netbanking'].includes(payload.paymentMethod)) {
+    if (!['upi', 'card', 'netbanking'].includes(params.paymentMethod)) {
       return { ok: false, status: 400, error: 'Invalid payment method.' };
     }
 
-    if (!Array.isArray(payload.seatIds) || payload.seatIds.length === 0) {
+    if (!Array.isArray(params.seatIds) || params.seatIds.length === 0) {
       return { ok: false, status: 400, error: 'Select at least one seat before booking.' };
     }
 
-    if (payload.seatIds.length > 10) {
+    if (params.seatIds.length > 10) {
       return { ok: false, status: 400, error: 'Maximum 10 seats allowed per booking.' };
     }
 
     const uniqueSeatIds = Array.from(
-      new Set(payload.seatIds.filter((s): s is string => typeof s === 'string' && s.length <= 20))
+      new Set(params.seatIds.filter((s): s is string => typeof s === 'string' && s.length <= 20))
     );
-    if (uniqueSeatIds.length !== payload.seatIds.length) {
+    if (uniqueSeatIds.length !== params.seatIds.length) {
       return { ok: false, status: 400, error: 'Duplicate or invalid seat IDs detected.' };
     }
 
-    const slotKey = `${event.id}::${venue.id}::${payload.showtime}`;
+    const slotKey = `${event.id}::${venue.id}::${params.showtime}`;
     const serverBookedSet = this.bookedSeatsBySlot.get(slotKey) ?? new Set<string>();
     const authoritativeSeats = generateVenueSeats(
       event.venueType,
@@ -465,7 +571,7 @@ export class BookingSecurityService {
     const pricing: PricingResult = calculatePricing(reservedSeats);
     const bookingId = generateBookingId('MRD');
     const passSignature = this.hashValue(
-      `${bookingId}:${slotKey}:${uniqueSeatIds.join(',')}:${pricing.total}:${tokenCheck.phoneHash}`
+      `${bookingId}:${slotKey}:${uniqueSeatIds.join(',')}:${pricing.total}:${params.phoneHash}`
     )
       .slice(0, 12)
       .toUpperCase();
@@ -478,12 +584,12 @@ export class BookingSecurityService {
       venueName: venue.name,
       venueAreaTag: venue.areaTag,
       venueType: event.venueType,
-      showtime: payload.showtime,
+      showtime: params.showtime,
       seats: reservedSeats,
       pricing,
-      verifiedPhoneMasked: tokenCheck.maskedPhone,
+      verifiedPhoneMasked: params.maskedPhone,
       passSignature,
-      paymentMethod: payload.paymentMethod,
+      paymentMethod: params.paymentMethod,
       createdAt: new Date(this.nowFn()).toLocaleTimeString('en-IN', {
         hour: '2-digit',
         minute: '2-digit',
@@ -491,6 +597,7 @@ export class BookingSecurityService {
     };
 
     this.confirmedBookings.set(bookingId, booking);
+    this.saveToDisk();
 
     return { ok: true, status: 201, booking };
   }

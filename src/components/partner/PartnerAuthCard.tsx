@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Lock, ShieldCheck, UserPlus } from 'lucide-react';
+import { safeFetchJson } from '../../utils/apiClient';
+import { localLoginPartner, localRegisterPartner } from '../../utils/localFallback';
 import type { PartnerSession } from '../PartnerStudio';
 
 interface PartnerAuthCardProps {
@@ -44,29 +46,62 @@ export default function PartnerAuthCard({
       const endpoint = getAuthEndpoint(authTab, needsFirstRunClaim);
       const body =
         authTab === 'register'
-          ? { organizationName: orgName, email, password }
+          ? { organizationName: orgName.trim(), email: email.trim(), password }
           : authTab === 'login'
-          ? { email, password }
+          ? { email: email.trim(), password }
           : { passcode: adminPasscode };
 
-      const res = await fetch(endpoint, {
+      const res = await safeFetchJson<{
+        ok?: boolean;
+        token?: string;
+        session?: PartnerSession;
+        error?: string;
+      }>(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const data = await res.json();
-      if (!res.ok || !data.ok || !data.token || !data.session) {
-        setAuthError(data.error || 'Authentication failed.');
+
+      if (res.networkUnreachable) {
+        if (authTab === 'register') {
+          const fallback = await localRegisterPartner({
+            organizationName: orgName,
+            email,
+            password,
+          });
+          if (!fallback.ok || !fallback.token || !fallback.session) {
+            setAuthError(fallback.error || 'Could not create partner account.');
+            return;
+          }
+          onAuthenticated(fallback.token, fallback.session);
+          setPassword('');
+          return;
+        }
+        if (authTab === 'login') {
+          const fallback = await localLoginPartner({ email, password });
+          if (!fallback.ok || !fallback.token || !fallback.session) {
+            setAuthError(fallback.error || 'Invalid email or password.');
+            return;
+          }
+          onAuthenticated(fallback.token, fallback.session);
+          setPassword('');
+          return;
+        }
+        setAuthError('Admin console requires the backend server connection.');
         return;
       }
+
+      if (!res.ok || !res.data?.ok || !res.data.token || !res.data.session) {
+        setAuthError(res.error || res.data?.error || 'Authentication failed.');
+        return;
+      }
+
       if (authTab === 'admin' && needsFirstRunClaim) {
         onClaimedFirstRunAdmin();
       }
-      onAuthenticated(data.token, data.session);
+      onAuthenticated(res.data.token, res.data.session);
       setPassword('');
       setAdminPasscode('');
-    } catch {
-      setAuthError('Network error during sign-in.');
     } finally {
       setAuthBusy(false);
     }
@@ -176,6 +211,7 @@ export default function PartnerAuthCard({
               data-testid="partner-org-input"
               type="text"
               required
+              minLength={2}
               placeholder="e.g. Regal IMAX Cinemas"
               value={orgName}
               onChange={(e) => setOrgName(e.target.value)}
@@ -259,7 +295,7 @@ export default function PartnerAuthCard({
         <p className="flex items-center gap-1.5 text-[11px] text-slate-600">
           <ShieldCheck className="h-3.5 w-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
           <span>
-            Credentials are salted &amp; hashed server-side; session tokens stay strictly in memory.
+            No OTP required — create an account with email &amp; password to publish venues immediately.
           </span>
         </p>
       </form>

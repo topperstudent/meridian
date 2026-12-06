@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   AREA_OPTIONS,
   EVENTS,
@@ -117,6 +119,7 @@ function cloneDefaultEvents(): EventItem[] {
 export class PartnerListingService {
   private readonly secret: string;
   private readonly envAdminPasscodeFn: () => string;
+  private readonly persistPath?: string;
   private claimedAdminHash: string | null = null;
 
   private readonly partnersByEmail = new Map<string, PartnerAccountRecord>();
@@ -127,7 +130,13 @@ export class PartnerListingService {
     { ownerId: string; ownerName: string; createdAt: string; eventId: string }
   >();
 
-  constructor(options: { hmacSecret?: string; getEnvAdminPasscode?: () => string } = {}) {
+  constructor(
+    options: {
+      hmacSecret?: string;
+      getEnvAdminPasscode?: () => string;
+      persistPath?: string;
+    } = {}
+  ) {
     this.secret =
       options.hmacSecret && options.hmacSecret.length >= 16
         ? options.hmacSecret
@@ -137,6 +146,7 @@ export class PartnerListingService {
 
     this.envAdminPasscodeFn =
       options.getEnvAdminPasscode ?? (() => (process.env.ADMIN_PASSCODE || '').trim());
+    this.persistPath = options.persistPath;
 
     this.events = cloneDefaultEvents();
     for (const ev of this.events) {
@@ -148,6 +158,66 @@ export class PartnerListingService {
           eventId: ev.id,
         });
       }
+    }
+    this.loadFromDisk();
+  }
+
+  private loadFromDisk(): void {
+    if (!this.persistPath) return;
+    try {
+      if (!fs.existsSync(this.persistPath)) return;
+      const raw = JSON.parse(fs.readFileSync(this.persistPath, 'utf8')) as {
+        claimedAdminHash?: string | null;
+        partners?: PartnerAccountRecord[];
+        events?: EventItem[];
+        pausedVenueIds?: string[];
+        listingMeta?: Array<[string, { ownerId: string; ownerName: string; createdAt: string; eventId: string }]>;
+      };
+      if (typeof raw.claimedAdminHash === 'string' && raw.claimedAdminHash.startsWith('scrypt:')) {
+        this.claimedAdminHash = raw.claimedAdminHash;
+      }
+      if (Array.isArray(raw.partners)) {
+        for (const p of raw.partners) {
+          if (p && typeof p.email === 'string' && typeof p.passwordHash === 'string') {
+            this.partnersByEmail.set(p.email, p);
+          }
+        }
+      }
+      if (Array.isArray(raw.events) && raw.events.length > 0) {
+        this.events.splice(0, this.events.length, ...raw.events);
+      }
+      if (Array.isArray(raw.pausedVenueIds)) {
+        this.pausedVenueIds.clear();
+        for (const id of raw.pausedVenueIds) {
+          if (typeof id === 'string') this.pausedVenueIds.add(id);
+        }
+      }
+      if (Array.isArray(raw.listingMeta)) {
+        for (const [k, v] of raw.listingMeta) {
+          if (typeof k === 'string' && v && typeof v.ownerId === 'string') {
+            this.listingMeta.set(k, v);
+          }
+        }
+      }
+    } catch {
+      // ignore corrupt or unreadable state file
+    }
+  }
+
+  private saveToDisk(): void {
+    if (!this.persistPath) return;
+    try {
+      fs.mkdirSync(path.dirname(this.persistPath), { recursive: true });
+      const payload = {
+        claimedAdminHash: this.claimedAdminHash,
+        partners: Array.from(this.partnersByEmail.values()),
+        events: this.events,
+        pausedVenueIds: Array.from(this.pausedVenueIds),
+        listingMeta: Array.from(this.listingMeta.entries()),
+      };
+      fs.writeFileSync(this.persistPath, JSON.stringify(payload), 'utf8');
+    } catch {
+      // ignore write errors on ephemeral/read-only filesystems
     }
   }
 
@@ -254,6 +324,7 @@ export class PartnerListingService {
       };
     }
     this.claimedAdminHash = this.hashPasswordScrypt(passcode.trim());
+    this.saveToDisk();
     const session: PartnerAuthSession = {
       partnerId: 'admin',
       organizationName: 'Meridian Platform Admin',
@@ -364,6 +435,7 @@ export class PartnerListingService {
       createdAt: new Date().toISOString(),
     };
     this.partnersByEmail.set(email, record);
+    this.saveToDisk();
 
     const session: PartnerAuthSession = {
       partnerId: id,
@@ -666,6 +738,7 @@ export class PartnerListingService {
       eventId: targetEvent.id,
     };
     this.listingMeta.set(venueId, createdMeta);
+    this.saveToDisk();
 
     return {
       ok: true,
@@ -746,6 +819,8 @@ export class PartnerListingService {
       this.pausedVenueIds.delete(venueId);
     }
 
+    this.saveToDisk();
+
     return {
       ok: true,
       status: 200,
@@ -781,6 +856,7 @@ export class PartnerListingService {
 
     this.pausedVenueIds.delete(venueId);
     this.listingMeta.delete(venueId);
+    this.saveToDisk();
     return { ok: true, status: 200 };
   }
 }
