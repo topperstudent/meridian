@@ -6,200 +6,55 @@ import {
   generateBookingId,
   generateVenueSeats,
   validateCustomerDetails,
-  validateIndianMobile,
   type ConfirmedBooking,
   type PricingResult,
   type SeatData,
 } from '../src/utils/bookingLogic.ts';
+import {
+  hashHmacHex,
+  normalizePhoneNumber,
+  OtpChallengeManager,
+  safeEqualHex,
+  type NormalizedPhoneResult,
+  type OtpChallengeRecord,
+  type SendOtpResult,
+  type VerifyOtpResult,
+} from './otpAuth.ts';
+import {
+  initiateRemoteRazorpayOrder,
+  verifyAndParseWebhook,
+  verifyRazorpayPaymentSignature,
+  type ConfirmBookingPayload,
+  type ConfirmBookingResult,
+  type CreateRazorpayOrderPayload,
+  type CreateRazorpayOrderResult,
+  type CreateSeatLockPayload,
+  type CreateSeatLockResult,
+  type DirectBookingPayload,
+  type RazorpayOrderFetcher,
+  type RazorpayWebhookResult,
+  type SeatLockRecord,
+  type VerifyRazorpayPaymentPayload,
+} from './razorpayGateway.ts';
 import { atomicWriteFileSync, type DurableStorageAdapter } from './storage.ts';
 
-export interface NormalizedPhoneResult {
-  valid: boolean;
-  e164: string;
-  masked: string;
-  error?: string;
-}
-
-export interface OtpChallengeRecord {
-  id: string;
-  phoneHash: string;
-  maskedPhone: string;
-  otpHash: string;
-  salt: string;
-  expiresAt: number;
-  createdAt: number;
-  attempts: number;
-  maxAttempts: number;
-  consumed: boolean;
-}
-
-export interface SendOtpResult {
-  ok: boolean;
-  status: number;
-  challengeId?: string;
-  maskedPhone?: string;
-  expiresInSeconds?: number;
-  resendAfterSeconds?: number;
-  sandboxPreviewOtp?: string;
-  error?: string;
-}
-
-export interface VerifyOtpResult {
-  ok: boolean;
-  status: number;
-  verificationToken?: string;
-  customerSessionToken?: string;
-  maskedPhone?: string;
-  expiresInSeconds?: number;
-  attemptsLeft?: number;
-  error?: string;
-}
-
-export interface ConfirmBookingPayload {
-  verificationToken: string;
-  eventId: string;
-  venueId: string;
-  showtime: string;
-  seatIds: string[];
-  paymentMethod: 'upi' | 'card' | 'netbanking';
-  customerName?: string;
-  customerEmail?: string;
-}
-
-export interface DirectBookingPayload {
-  phone?: string;
-  customerName?: string;
-  customerEmail?: string;
-  eventId: string;
-  venueId: string;
-  showtime: string;
-  seatIds: string[];
-  paymentMethod: 'upi' | 'card' | 'netbanking';
-}
-
-export interface ConfirmBookingResult {
-  ok: boolean;
-  status: number;
-  booking?: ConfirmedBooking;
-  idempotentReplay?: boolean;
-  slotKey?: string;
-  error?: string;
-}
-
-export interface SeatLockRecord {
-  lockId: string;
-  slotKey: string;
-  eventId: string;
-  venueId: string;
-  showtime: string;
-  seatIds: string[];
-  seats: SeatData[];
-  pricing: PricingResult;
-  customerName: string;
-  customerEmail: string;
-  phoneHash: string;
-  maskedPhone: string;
-  createdAt: number;
-  expiresAt: number;
-  released: boolean;
-  consumed: boolean;
-  razorpayOrderId?: string;
-  paymentMode?: 'razorpay_test' | 'test_simulator';
-}
-
-export interface CreateSeatLockPayload {
-  eventId: string;
-  venueId: string;
-  showtime: string;
-  seatIds: string[];
-  customerName: string;
-  phone: string;
-  email: string;
-}
-
-export interface CreateSeatLockResult {
-  ok: boolean;
-  status: number;
-  lockId?: string;
-  slotKey?: string;
-  seatIds?: string[];
-  pricing?: PricingResult;
-  maskedPhone?: string;
-  expiresAt?: number;
-  expiresInSeconds?: number;
-  error?: string;
-}
-
-export interface CreateRazorpayOrderPayload extends CreateSeatLockPayload {
-  lockId?: string;
-}
-
-export interface CreateRazorpayOrderResult {
-  ok: boolean;
-  status: number;
-  mode?: 'razorpay_test' | 'test_simulator';
-  razorpayConfigured?: boolean;
-  orderId?: string;
-  keyId?: string;
-  amountPaise?: number;
-  currency?: 'INR';
-  lockId?: string;
-  slotKey?: string;
-  pricing?: PricingResult;
-  expiresAt?: number;
-  expiresInSeconds?: number;
-  error?: string;
-}
-
-export interface VerifyRazorpayPaymentPayload {
-  lockId: string;
-  razorpayOrderId: string;
-  razorpayPaymentId: string;
-  razorpaySignature: string;
-  clientAmountPaise?: number;
-  paymentMethod?: 'upi' | 'card' | 'netbanking' | 'razorpay';
-}
-
-export function normalizePhoneNumber(rawInput: string): NormalizedPhoneResult {
-  if (typeof rawInput !== 'string') {
-    return { valid: false, e164: '', masked: '', error: 'Phone number is required.' };
-  }
-
-  const trimmed = rawInput.trim();
-  if (!trimmed) {
-    return { valid: false, e164: '', masked: '', error: 'Please enter your mobile number.' };
-  }
-
-  const indianCheck = validateIndianMobile(trimmed);
-  if (indianCheck.valid) {
-    return indianCheck;
-  }
-
-  const hasPlus = trimmed.startsWith('+');
-  const digitsOnly = trimmed.replace(/[^\d]/g, '');
-
-  let e164 = '';
-  if (hasPlus && /^[1-9]\d{7,14}$/.test(digitsOnly) && !digitsOnly.startsWith('91')) {
-    e164 = `+${digitsOnly}`;
-  } else {
-    return {
-      valid: false,
-      e164: '',
-      masked: '',
-      error: indianCheck.error ?? 'Enter a valid 10-digit Indian mobile number (starting 6–9).',
-    };
-  }
-
-  const visibleTail = e164.slice(-4);
-  const countryPrefix = e164.slice(0, Math.min(3, e164.length - 4));
-  const masked = `${countryPrefix} •••••${visibleTail}`;
-  return { valid: true, e164, masked };
-}
-
-export type RazorpayOrderFetcher = (
-  url: string,
-  init: { method: string; headers: Record<string, string>; body: string }
-) => Promise<{ ok: boolean; status: number; json: () => Promise<Record<string, unknown>> }>;
+export { normalizePhoneNumber };
+export type {
+  ConfirmBookingPayload,
+  ConfirmBookingResult,
+  CreateRazorpayOrderPayload,
+  CreateRazorpayOrderResult,
+  CreateSeatLockPayload,
+  CreateSeatLockResult,
+  DirectBookingPayload,
+  NormalizedPhoneResult,
+  OtpChallengeRecord,
+  RazorpayOrderFetcher,
+  SeatLockRecord,
+  SendOtpResult,
+  VerifyOtpResult,
+  VerifyRazorpayPaymentPayload,
+};
 
 export interface SecurityStoreOptions {
   hmacSecret?: string;
@@ -228,16 +83,10 @@ export interface BookingStoreSnapshot {
   seatLocks?: SeatLockRecord[];
 }
 
+/** Coordinates OTP customer sessions, atomic seat locks, Razorpay checkout verification, and QR passes. */
 export class BookingSecurityService {
   private readonly secret: string;
-  private readonly otpTtlMs: number;
-  private readonly tokenTtlMs: number;
-  private readonly sessionTtlMs: number;
   private readonly seatLockTtlMs: number;
-  private readonly maxAttempts: number;
-  private readonly rateWindowMs: number;
-  private readonly maxSendsPerWindow: number;
-  private readonly resendCooldownMs: number;
   private readonly nowFn: () => number;
   private readonly getEventsFn: () => EventItem[];
   private readonly persistPath?: string;
@@ -246,9 +95,8 @@ export class BookingSecurityService {
   private readonly getRazorpayKeySecretFn: () => string;
   private readonly getRazorpayWebhookSecretFn: () => string;
   private readonly razorpayFetchFn: RazorpayOrderFetcher;
+  private readonly otpManager: OtpChallengeManager;
 
-  private readonly challenges = new Map<string, OtpChallengeRecord>();
-  private readonly sendRateBuckets = new Map<string, number[]>();
   private readonly bookedSeatsBySlot = new Map<string, Set<string>>();
   private readonly seatLocks = new Map<string, SeatLockRecord>();
   private readonly orderIdToLockId = new Map<string, string>();
@@ -265,14 +113,7 @@ export class BookingSecurityService {
         ? process.env.OTP_HMAC_SECRET
         : crypto.randomBytes(32).toString('hex');
 
-    this.otpTtlMs = options.otpTtlMs ?? 5 * 60 * 1000;
-    this.tokenTtlMs = options.tokenTtlMs ?? 15 * 60 * 1000;
-    this.sessionTtlMs = options.sessionTtlMs ?? 8 * 60 * 60 * 1000;
     this.seatLockTtlMs = options.seatLockTtlMs ?? 5 * 60 * 1000;
-    this.maxAttempts = options.maxAttempts ?? 5;
-    this.rateWindowMs = options.rateWindowMs ?? 10 * 60 * 1000;
-    this.maxSendsPerWindow = options.maxSendsPerWindow ?? 10;
-    this.resendCooldownMs = options.resendCooldownMs ?? 12 * 1000;
     this.nowFn = options.nowFn ?? (() => Date.now());
     this.getEventsFn = options.getEvents ?? (() => EVENTS);
     this.persistPath = options.persistPath;
@@ -299,6 +140,18 @@ export class BookingSecurityService {
           json: async () => (await res.json()) as Record<string, unknown>,
         };
       });
+
+    this.otpManager = new OtpChallengeManager({
+      secret: this.secret,
+      otpTtlMs: options.otpTtlMs ?? 5 * 60 * 1000,
+      tokenTtlMs: options.tokenTtlMs ?? 15 * 60 * 1000,
+      sessionTtlMs: options.sessionTtlMs ?? 8 * 60 * 60 * 1000,
+      maxAttempts: options.maxAttempts ?? 5,
+      rateWindowMs: options.rateWindowMs ?? 10 * 60 * 1000,
+      maxSendsPerWindow: options.maxSendsPerWindow ?? 10,
+      resendCooldownMs: options.resendCooldownMs ?? 12 * 1000,
+      nowFn: this.nowFn,
+    });
 
     this.loadFromDisk();
   }
@@ -343,12 +196,8 @@ export class BookingSecurityService {
               for (const s of b.seats) slotSet.delete(s.id);
             }
           } else {
-            if (b.razorpayPaymentId) {
-              this.processedPaymentIds.set(b.razorpayPaymentId, b);
-            }
-            if (b.razorpayOrderId) {
-              this.processedOrderIds.set(b.razorpayOrderId, b);
-            }
+            if (b.razorpayPaymentId) this.processedPaymentIds.set(b.razorpayPaymentId, b);
+            if (b.razorpayOrderId) this.processedOrderIds.set(b.razorpayOrderId, b);
           }
         }
       }
@@ -371,9 +220,7 @@ export class BookingSecurityService {
           !this.seatLocks.has(lock.lockId)
         ) {
           this.seatLocks.set(lock.lockId, lock);
-          if (lock.razorpayOrderId) {
-            this.orderIdToLockId.set(lock.razorpayOrderId, lock.lockId);
-          }
+          if (lock.razorpayOrderId) this.orderIdToLockId.set(lock.razorpayOrderId, lock.lockId);
         }
       }
     }
@@ -383,9 +230,7 @@ export class BookingSecurityService {
     if (!this.storage) return;
     try {
       const snap = await this.storage.getJson<BookingStoreSnapshot>('bookings-state');
-      if (snap && typeof snap === 'object') {
-        this.importSnapshot(snap);
-      }
+      if (snap && typeof snap === 'object') this.importSnapshot(snap);
     } catch {
       // Keep local memory state operational if remote store is temporarily unreachable
     }
@@ -411,8 +256,7 @@ export class BookingSecurityService {
     const keys = seatIds.map((sid) => `seat:${slotKey}:${sid}`);
     const res = await this.storage.acquireLocks(keys, ownerId, this.seatLockTtlMs);
     if (res.acquired) return { acquired: true };
-    const conflictSeatId = res.conflictKey?.split(':').pop();
-    return { acquired: false, conflictSeatId };
+    return { acquired: false, conflictSeatId: res.conflictKey?.split(':').pop() };
   }
 
   public async releaseDistributedSeatLocks(
@@ -454,46 +298,15 @@ export class BookingSecurityService {
     }
   }
 
-  private hashValue(value: string): string {
-    return crypto.createHmac('sha256', this.secret).update(value).digest('hex');
-  }
-
-  private signTokenPayload(payloadB64: string): string {
-    return crypto.createHmac('sha256', this.secret).update(payloadB64).digest('base64url');
-  }
-
-  private safeEqualHex(aHex: string, bHex: string): boolean {
-    if (typeof aHex !== 'string' || typeof bHex !== 'string') return false;
-    if (aHex.length === 0 || aHex.length !== bHex.length) return false;
-    const bufA = Buffer.from(aHex, 'hex');
-    const bufB = Buffer.from(bHex, 'hex');
-    if (bufA.length === 0 || bufA.length !== bufB.length) return false;
-    return crypto.timingSafeEqual(bufA, bufB);
-  }
-
   private cleanupExpired(now: number): string[] {
-    for (const [id, rec] of this.challenges.entries()) {
-      if (rec.expiresAt + 60_000 < now) {
-        this.challenges.delete(id);
-      }
-    }
-    for (const [key, timestamps] of this.sendRateBuckets.entries()) {
-      const fresh = timestamps.filter((t) => now - t < this.rateWindowMs);
-      if (fresh.length === 0) {
-        this.sendRateBuckets.delete(key);
-      } else {
-        this.sendRateBuckets.set(key, fresh);
-      }
-    }
+    this.otpManager.cleanupExpired(now);
     const expiredSlots: string[] = [];
     for (const [lockId, lock] of this.seatLocks.entries()) {
       if (lock.released || lock.consumed || now > lock.expiresAt) {
         if (!lock.released && !lock.consumed && now > lock.expiresAt) {
           expiredSlots.push(lock.slotKey);
         }
-        if (lock.razorpayOrderId) {
-          this.orderIdToLockId.delete(lock.razorpayOrderId);
-        }
+        if (lock.razorpayOrderId) this.orderIdToLockId.delete(lock.razorpayOrderId);
         this.seatLocks.delete(lockId);
       }
     }
@@ -519,213 +332,17 @@ export class BookingSecurityService {
   }
 
   public sendOtp(rawPhone: string, clientKey = 'local'): SendOtpResult {
-    const now = this.nowFn();
-    this.cleanupExpired(now);
-
-    const phone = normalizePhoneNumber(rawPhone);
-    if (!phone.valid) {
-      return { ok: false, status: 400, error: phone.error };
-    }
-
-    const phoneHash = this.hashValue(`phone:${phone.e164}`);
-    const bucketKey = `${clientKey}:${phoneHash}`;
-    const recentSends = (this.sendRateBuckets.get(bucketKey) ?? []).filter(
-      (t) => now - t < this.rateWindowMs
-    );
-
-    if (recentSends.length >= this.maxSendsPerWindow) {
-      return {
-        ok: false,
-        status: 429,
-        error: 'Too many OTP requests for this number. Please wait a few minutes.',
-      };
-    }
-
-    const lastSend = recentSends[recentSends.length - 1];
-    if (lastSend && now - lastSend < this.resendCooldownMs) {
-      const waitSec = Math.ceil((this.resendCooldownMs - (now - lastSend)) / 1000);
-      return {
-        ok: false,
-        status: 429,
-        error: `Please wait ${waitSec}s before requesting another OTP.`,
-      };
-    }
-
-    for (const rec of this.challenges.values()) {
-      if (rec.phoneHash === phoneHash && !rec.consumed) {
-        rec.consumed = true;
-      }
-    }
-
-    const otp = String(crypto.randomInt(100000, 1000000));
-    const challengeId = `chl_${crypto.randomBytes(12).toString('hex')}`;
-    const salt = crypto.randomBytes(16).toString('hex');
-    const otpHash = this.hashValue(`${challengeId}:${phoneHash}:${salt}:${otp}`);
-
-    const record: OtpChallengeRecord = {
-      id: challengeId,
-      phoneHash,
-      maskedPhone: phone.masked,
-      otpHash,
-      salt,
-      expiresAt: now + this.otpTtlMs,
-      createdAt: now,
-      attempts: 0,
-      maxAttempts: this.maxAttempts,
-      consumed: false,
-    };
-
-    this.challenges.set(challengeId, record);
-    recentSends.push(now);
-    this.sendRateBuckets.set(bucketKey, recentSends);
-
-    return {
-      ok: true,
-      status: 200,
-      challengeId,
-      maskedPhone: phone.masked,
-      expiresInSeconds: Math.floor(this.otpTtlMs / 1000),
-      resendAfterSeconds: Math.ceil(this.resendCooldownMs / 1000),
-      // Screen-based OTP preview when SMS gateway is not configured
-      sandboxPreviewOtp: process.env.SMS_WEBHOOK_URL ? undefined : otp,
-    };
+    return this.otpManager.sendOtp(rawPhone, clientKey);
   }
 
   public verifyOtp(challengeId: string, rawPhone: string, rawOtp: string): VerifyOtpResult {
-    const now = this.nowFn();
-    this.cleanupExpired(now);
-
-    if (typeof challengeId !== 'string' || !/^chl_[a-f0-9]{24}$/.test(challengeId)) {
-      return { ok: false, status: 400, error: 'Invalid OTP session. Please request a new OTP.' };
-    }
-
-    const phone = normalizePhoneNumber(rawPhone);
-    if (!phone.valid) {
-      return { ok: false, status: 400, error: phone.error };
-    }
-
-    if (typeof rawOtp !== 'string' || !/^\d{6}$/.test(rawOtp.trim())) {
-      return { ok: false, status: 400, error: 'Please enter the 6-digit numeric OTP.' };
-    }
-
-    const record = this.challenges.get(challengeId);
-    if (!record) {
-      return {
-        ok: false,
-        status: 404,
-        error: 'OTP session not found or expired. Request a new code.',
-      };
-    }
-
-    const phoneHash = this.hashValue(`phone:${phone.e164}`);
-    if (!this.safeEqualHex(record.phoneHash, phoneHash)) {
-      return { ok: false, status: 403, error: 'Phone number does not match this OTP session.' };
-    }
-
-    if (record.consumed) {
-      return { ok: false, status: 409, error: 'This OTP code was already used. Request a new code.' };
-    }
-
-    if (now > record.expiresAt) {
-      record.consumed = true;
-      return { ok: false, status: 410, error: 'OTP expired. Please request a fresh code.' };
-    }
-
-    if (record.attempts >= record.maxAttempts) {
-      record.consumed = true;
-      return {
-        ok: false,
-        status: 423,
-        attemptsLeft: 0,
-        error: 'Maximum OTP attempts reached. Please request a new code.',
-      };
-    }
-
-    const candidateHash = this.hashValue(
-      `${record.id}:${record.phoneHash}:${record.salt}:${rawOtp.trim()}`
-    );
-
-    if (!this.safeEqualHex(record.otpHash, candidateHash)) {
-      record.attempts += 1;
-      const left = Math.max(0, record.maxAttempts - record.attempts);
-      if (left === 0) {
-        record.consumed = true;
-      }
-      return {
-        ok: false,
-        status: 401,
-        attemptsLeft: left,
-        error:
-          left > 0
-            ? `Incorrect OTP. ${left} ${left === 1 ? 'attempt' : 'attempts'} remaining.`
-            : 'Incorrect OTP. Maximum attempts reached; request a new OTP.',
-      };
-    }
-
-    record.consumed = true;
-
-    const verificationPayload = {
-      cid: record.id,
-      ph: record.phoneHash,
-      mp: record.maskedPhone,
-      exp: now + this.tokenTtlMs,
-    };
-    const verB64 = Buffer.from(JSON.stringify(verificationPayload), 'utf8').toString('base64url');
-    const verSig = this.signTokenPayload(verB64);
-
-    const sessionPayload = {
-      cid: record.id,
-      ph: record.phoneHash,
-      mp: record.maskedPhone,
-      role: 'customer',
-      exp: now + this.sessionTtlMs,
-    };
-    const sessB64 = Buffer.from(JSON.stringify(sessionPayload), 'utf8').toString('base64url');
-    const sessSig = this.signTokenPayload(sessB64);
-
-    return {
-      ok: true,
-      status: 200,
-      verificationToken: `${verB64}.${verSig}`,
-      customerSessionToken: `${sessB64}.${sessSig}`,
-      maskedPhone: record.maskedPhone,
-      expiresInSeconds: Math.floor(this.tokenTtlMs / 1000),
-    };
+    return this.otpManager.verifyOtp(challengeId, rawPhone, rawOtp);
   }
 
   public verifyToken(
     token: string
   ): { valid: boolean; maskedPhone?: string; phoneHash?: string; error?: string } {
-    if (typeof token !== 'string' || !token.includes('.')) {
-      return { valid: false, error: 'Missing or malformed mobile verification token.' };
-    }
-    const parts = token.split('.');
-    if (parts.length !== 2) {
-      return { valid: false, error: 'Invalid verification token format.' };
-    }
-    const [payloadB64, sigB64] = parts;
-    const expectedSig = this.signTokenPayload(payloadB64);
-
-    const a = Buffer.from(sigB64, 'utf8');
-    const b = Buffer.from(expectedSig, 'utf8');
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      return { valid: false, error: 'Verification signature mismatch.' };
-    }
-
-    try {
-      const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
-        cid?: string;
-        ph?: string;
-        mp?: string;
-        exp?: number;
-      };
-      if (!parsed.exp || this.nowFn() > parsed.exp || !parsed.mp || !parsed.ph) {
-        return { valid: false, error: 'Mobile verification expired. Please re-verify OTP.' };
-      }
-      return { valid: true, maskedPhone: parsed.mp, phoneHash: parsed.ph };
-    } catch {
-      return { valid: false, error: 'Corrupt verification token payload.' };
-    }
+    return this.otpManager.verifyToken(token);
   }
 
   public verifyCustomerAuthHeader(authHeader: string | undefined): {
@@ -737,7 +354,7 @@ export class BookingSecurityService {
     if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
       return { valid: false, error: 'Customer sign-in required.' };
     }
-    return this.verifyToken(authHeader.slice(7).trim());
+    return this.otpManager.verifyToken(authHeader.slice(7).trim());
   }
 
   private getActiveLockedSeatIdsForSlot(slotKey: string, now: number): Set<string> {
@@ -779,23 +396,17 @@ export class BookingSecurityService {
     this.cleanupExpired(now);
 
     const event = this.getEventsFn().find((e) => e.id === params.eventId);
-    if (!event) {
-      return { ok: false, status: 404, error: 'Selected event not found.' };
-    }
+    if (!event) return { ok: false, status: 404, error: 'Selected event not found.' };
 
     const venue = event.venues.find((v) => v.id === params.venueId);
-    if (!venue) {
-      return { ok: false, status: 404, error: 'Selected theater or ground not found.' };
-    }
+    if (!venue) return { ok: false, status: 404, error: 'Selected theater or ground not found.' };
 
     if (typeof params.showtime !== 'string' || !venue.showtimes.includes(params.showtime)) {
       return { ok: false, status: 400, error: 'Invalid showtime for this venue.' };
     }
-
     if (!Array.isArray(params.seatIds) || params.seatIds.length === 0) {
       return { ok: false, status: 400, error: 'Select at least one seat before booking.' };
     }
-
     if (params.seatIds.length > 10) {
       return { ok: false, status: 400, error: 'Maximum 10 seats allowed per booking.' };
     }
@@ -813,8 +424,10 @@ export class BookingSecurityService {
 
     const slotKey = `${event.id}::${venue.id}::${params.showtime}`;
     const permanentBooked = this.bookedSeatsBySlot.get(slotKey) ?? new Set<string>();
-    const activeLocks = this.getActiveLockedSeatIdsForSlot(slotKey, now);
-    const unavailable = new Set([...permanentBooked, ...activeLocks]);
+    const unavailable = new Set([
+      ...permanentBooked,
+      ...this.getActiveLockedSeatIdsForSlot(slotKey, now),
+    ]);
 
     const authoritativeSeats = generateVenueSeats(
       event.venueType,
@@ -841,7 +454,6 @@ export class BookingSecurityService {
       reservedSeats.push({ ...seat, status: 'booked' });
     }
 
-    const pricing = calculatePricing(reservedSeats);
     return {
       ok: true,
       event,
@@ -849,7 +461,7 @@ export class BookingSecurityService {
       slotKey,
       uniqueSeatIds,
       reservedSeats,
-      pricing,
+      pricing: calculatePricing(reservedSeats),
     };
   }
 
@@ -875,13 +487,11 @@ export class BookingSecurityService {
       showtime: payload.showtime,
       seatIds: payload.seatIds,
     });
-    if (!seatCheck.ok) {
-      return seatCheck;
-    }
+    if (!seatCheck.ok) return seatCheck;
 
     const now = this.nowFn();
     const lockId = `lck_${crypto.randomBytes(10).toString('hex')}`;
-    const phoneHash = this.hashValue(`phone:${cust.normalized.mobileE164}`);
+    const phoneHash = hashHmacHex(this.secret, `phone:${cust.normalized.mobileE164}`);
     const expiresAt = now + this.seatLockTtlMs;
 
     const lock: SeatLockRecord = {
@@ -904,7 +514,6 @@ export class BookingSecurityService {
     };
 
     this.seatLocks.set(lockId, lock);
-
     return {
       ok: true,
       status: 201,
@@ -923,9 +532,7 @@ export class BookingSecurityService {
     const lock = this.seatLocks.get(lockId);
     if (!lock) return { ok: true, released: false };
     lock.released = true;
-    if (lock.razorpayOrderId) {
-      this.orderIdToLockId.delete(lock.razorpayOrderId);
-    }
+    if (lock.razorpayOrderId) this.orderIdToLockId.delete(lock.razorpayOrderId);
     this.seatLocks.delete(lockId);
     return { ok: true, slotKey: lock.slotKey, released: true };
   }
@@ -977,9 +584,11 @@ export class BookingSecurityService {
       return { ok: false, status: 500, error: 'Unable to reserve seats for checkout.' };
     }
 
-    // Return existing order if already generated for this active lock
+    const keyId = this.getRazorpayKeyIdFn();
+    const amountPaise = Math.round(lock.pricing.total * 100);
+    const expiresInSeconds = Math.max(1, Math.floor((lock.expiresAt - now) / 1000));
+
     if (lock.razorpayOrderId && lock.paymentMode) {
-      const keyId = this.getRazorpayKeyIdFn();
       return {
         ok: true,
         status: 200,
@@ -987,82 +596,49 @@ export class BookingSecurityService {
         razorpayConfigured: lock.paymentMode === 'razorpay_test',
         orderId: lock.razorpayOrderId,
         keyId,
-        amountPaise: Math.round(lock.pricing.total * 100),
+        amountPaise,
         currency: 'INR',
         lockId: lock.lockId,
         slotKey: lock.slotKey,
         pricing: lock.pricing,
         expiresAt: lock.expiresAt,
-        expiresInSeconds: Math.max(1, Math.floor((lock.expiresAt - now) / 1000)),
+        expiresInSeconds,
       };
     }
 
-    const amountPaise = Math.round(lock.pricing.total * 100);
-    const keyId = this.getRazorpayKeyIdFn();
     const keySecret = this.getRazorpayKeySecretFn();
-
     if (keySecret.length > 0) {
-      try {
-        const basicAuth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
-        const rzpRes = await this.razorpayFetchFn('https://api.razorpay.com/v1/orders', {
-          method: 'POST',
-          headers: {
-            Authorization: `Basic ${basicAuth}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            amount: amountPaise,
-            currency: 'INR',
-            receipt: lock.lockId,
-            notes: {
-              eventId: lock.eventId,
-              venueId: lock.venueId,
-              showtime: lock.showtime,
-              seats: lock.seatIds.join(','),
-            },
-          }),
-        });
-        const rzpData = await rzpRes.json();
-        const rzpOrderId = typeof rzpData.id === 'string' ? rzpData.id : '';
-        if (!rzpRes.ok || !rzpOrderId) {
-          if (createdLockHere) this.releaseSeatLock(lock.lockId);
-          return {
-            ok: false,
-            status: 502,
-            error: 'Unable to initiate Razorpay test order. Check Razorpay credentials.',
-          };
-        }
-
-        lock.razorpayOrderId = rzpOrderId;
-        lock.paymentMode = 'razorpay_test';
-        this.orderIdToLockId.set(rzpOrderId, lock.lockId);
-
-        return {
-          ok: true,
-          status: 201,
-          mode: 'razorpay_test',
-          razorpayConfigured: true,
-          orderId: rzpOrderId,
-          keyId,
-          amountPaise,
-          currency: 'INR',
-          lockId: lock.lockId,
-          slotKey: lock.slotKey,
-          pricing: lock.pricing,
-          expiresAt: lock.expiresAt,
-          expiresInSeconds: Math.max(1, Math.floor((lock.expiresAt - now) / 1000)),
-        };
-      } catch {
+      const remote = await initiateRemoteRazorpayOrder({
+        lock,
+        keyId,
+        keySecret,
+        amountPaise,
+        razorpayFetch: this.razorpayFetchFn,
+      });
+      if (!remote.ok) {
         if (createdLockHere) this.releaseSeatLock(lock.lockId);
-        return {
-          ok: false,
-          status: 502,
-          error: 'Razorpay API unreachable while creating checkout order.',
-        };
+        return { ok: false, status: 502, error: remote.error };
       }
+      lock.razorpayOrderId = remote.orderId;
+      lock.paymentMode = 'razorpay_test';
+      this.orderIdToLockId.set(remote.orderId, lock.lockId);
+      return {
+        ok: true,
+        status: 201,
+        mode: 'razorpay_test',
+        razorpayConfigured: true,
+        orderId: remote.orderId,
+        keyId,
+        amountPaise,
+        currency: 'INR',
+        lockId: lock.lockId,
+        slotKey: lock.slotKey,
+        pricing: lock.pricing,
+        expiresAt: lock.expiresAt,
+        expiresInSeconds,
+      };
     }
 
-    // Server sandbox test order when RAZORPAY_KEY_SECRET is not configured yet
     const simOrderId = `order_testsim_${crypto.randomBytes(8).toString('hex')}`;
     lock.razorpayOrderId = simOrderId;
     lock.paymentMode = 'test_simulator';
@@ -1081,7 +657,7 @@ export class BookingSecurityService {
       slotKey: lock.slotKey,
       pricing: lock.pricing,
       expiresAt: lock.expiresAt,
-      expiresInSeconds: Math.max(1, Math.floor((lock.expiresAt - now) / 1000)),
+      expiresInSeconds,
     };
   }
 
@@ -1102,10 +678,7 @@ export class BookingSecurityService {
       return { ok: false, status: 400, error: 'Test simulator is only available for sandbox orders.' };
     }
     const paymentId = `pay_testsim_${crypto.randomBytes(8).toString('hex')}`;
-    const sig = crypto
-      .createHmac('sha256', this.secret)
-      .update(`sim:${orderId}|${paymentId}`)
-      .digest('hex');
+    const sig = hashHmacHex(this.secret, `sim:${orderId}|${paymentId}`);
     return {
       ok: true,
       status: 200,
@@ -1133,24 +706,9 @@ export class BookingSecurityService {
       };
     }
 
-    // Idempotency: return prior confirmed booking without double-booking
-    const priorByPayment = this.processedPaymentIds.get(paymentId);
-    if (priorByPayment) {
-      return {
-        ok: true,
-        status: 200,
-        booking: priorByPayment,
-        idempotentReplay: true,
-      };
-    }
-    const priorByOrder = this.processedOrderIds.get(orderId);
-    if (priorByOrder) {
-      return {
-        ok: true,
-        status: 200,
-        booking: priorByOrder,
-        idempotentReplay: true,
-      };
+    const prior = this.processedPaymentIds.get(paymentId) ?? this.processedOrderIds.get(orderId);
+    if (prior) {
+      return { ok: true, status: 200, booking: prior, idempotentReplay: true };
     }
 
     const now = this.nowFn();
@@ -1169,7 +727,6 @@ export class BookingSecurityService {
         error: 'Seat hold expired or cancelled before payment verification.',
       };
     }
-
     if (lock.razorpayOrderId !== orderId) {
       return { ok: false, status: 400, error: 'Payment order ID does not match active reservation.' };
     }
@@ -1187,34 +744,16 @@ export class BookingSecurityService {
       };
     }
 
-    if (lock.paymentMode === 'razorpay_test') {
-      const keySecret = this.getRazorpayKeySecretFn();
-      if (!keySecret) {
-        return { ok: false, status: 500, error: 'Razorpay verification secret unavailable.' };
-      }
-      const expectedSig = crypto
-        .createHmac('sha256', keySecret)
-        .update(`${orderId}|${paymentId}`)
-        .digest('hex');
-      if (!this.safeEqualHex(expectedSig, signature)) {
-        return {
-          ok: false,
-          status: 401,
-          error: 'Invalid Razorpay payment signature. Booking was not confirmed.',
-        };
-      }
-    } else {
-      const expectedSimSig = crypto
-        .createHmac('sha256', this.secret)
-        .update(`sim:${orderId}|${paymentId}`)
-        .digest('hex');
-      if (!this.safeEqualHex(expectedSimSig, signature)) {
-        return {
-          ok: false,
-          status: 401,
-          error: 'Invalid sandbox payment signature. Booking was not confirmed.',
-        };
-      }
+    const sigCheck = verifyRazorpayPaymentSignature({
+      paymentMode: lock.paymentMode,
+      orderId,
+      paymentId,
+      signature,
+      keySecret: this.getRazorpayKeySecretFn(),
+      hmacSecret: this.secret,
+    });
+    if (!sigCheck.ok) {
+      return { ok: false, status: sigCheck.status, error: sigCheck.error };
     }
 
     const allowedMethod =
@@ -1237,51 +776,15 @@ export class BookingSecurityService {
   public handleRazorpayWebhook(
     rawBody: string | Buffer,
     signatureHeader: string
-  ): {
-    ok: boolean;
-    status: number;
-    handled?: boolean;
-    event?: string;
-    booking?: ConfirmedBooking;
-    slotKey?: string;
-    error?: string;
-  } {
-    const webhookSecret = this.getRazorpayWebhookSecretFn();
-    if (!webhookSecret) {
-      return { ok: false, status: 503, error: 'Webhook verification secret not configured.' };
-    }
-    if (typeof signatureHeader !== 'string' || !signatureHeader.trim()) {
-      return { ok: false, status: 401, error: 'Missing webhook signature.' };
-    }
+  ): RazorpayWebhookResult {
+    const parsed = verifyAndParseWebhook(
+      rawBody,
+      signatureHeader,
+      this.getRazorpayWebhookSecretFn()
+    );
+    if (!parsed.ok) return parsed;
 
-    const expected = crypto
-      .createHmac('sha256', webhookSecret)
-      .update(rawBody)
-      .digest('hex');
-    if (!this.safeEqualHex(expected, signatureHeader.trim())) {
-      return { ok: false, status: 401, error: 'Invalid webhook signature.' };
-    }
-
-    let parsed: {
-      event?: string;
-      payload?: {
-        payment?: {
-          entity?: { id?: string; order_id?: string; amount?: number; method?: string };
-        };
-      };
-    };
-    try {
-      parsed = JSON.parse(typeof rawBody === 'string' ? rawBody : rawBody.toString('utf8'));
-    } catch {
-      return { ok: false, status: 400, error: 'Malformed webhook payload.' };
-    }
-
-    const eventType = typeof parsed.event === 'string' ? parsed.event : '';
-    const entity = parsed.payload?.payment?.entity;
-    const orderId = typeof entity?.order_id === 'string' ? entity.order_id : '';
-    const paymentId = typeof entity?.id === 'string' ? entity.id : '';
-    const paidAmount = typeof entity?.amount === 'number' ? Math.round(entity.amount) : 0;
-
+    const { eventType, orderId, paymentId, paidAmount } = parsed;
     if (eventType === 'payment.failed' && orderId) {
       const lockId = this.orderIdToLockId.get(orderId);
       if (lockId) {
@@ -1297,18 +800,14 @@ export class BookingSecurityService {
       if (existing) {
         return { ok: true, status: 200, handled: true, event: eventType, booking: existing };
       }
-
       const lockId = this.orderIdToLockId.get(orderId);
       const lock = lockId ? this.seatLocks.get(lockId) : undefined;
       if (!lock || lock.released || lock.consumed) {
         return { ok: true, status: 200, handled: false, event: eventType };
       }
-
-      const expectedPaise = Math.round(lock.pricing.total * 100);
-      if (paidAmount !== expectedPaise) {
+      if (paidAmount !== Math.round(lock.pricing.total * 100)) {
         return { ok: false, status: 400, error: 'Webhook payment amount mismatch.' };
       }
-
       const committed = this.commitVerifiedLockBooking(lock, {
         paymentId,
         orderId,
@@ -1354,10 +853,7 @@ export class BookingSecurityService {
         return { ok: false, status: 409, error: `Seat ${sid} is already booked.` };
       }
     }
-
-    for (const sid of lock.seatIds) {
-      slotBooked.add(sid);
-    }
+    for (const sid of lock.seatIds) slotBooked.add(sid);
     this.bookedSeatsBySlot.set(lock.slotKey, slotBooked);
 
     lock.consumed = true;
@@ -1392,12 +888,10 @@ export class BookingSecurityService {
     if (!payload || typeof payload !== 'object') {
       return { ok: false, status: 400, error: 'Invalid booking request.' };
     }
-
     const tokenCheck = this.verifyToken(payload.verificationToken);
     if (!tokenCheck.valid || !tokenCheck.maskedPhone) {
       return { ok: false, status: 401, error: tokenCheck.error ?? 'OTP verification required.' };
     }
-
     return this.finalizeBooking({
       eventId: payload.eventId,
       venueId: payload.venueId,
@@ -1417,19 +911,15 @@ export class BookingSecurityService {
     if (!payload || typeof payload !== 'object') {
       return { ok: false, status: 400, error: 'Invalid booking request.' };
     }
-
     const rawPhone = typeof payload.phone === 'string' ? payload.phone.trim() : '';
     let maskedPhone = 'Instant Pass';
     let phoneHash = 'direct-pass';
     if (rawPhone.length > 0) {
       const normalized = normalizePhoneNumber(rawPhone);
-      if (!normalized.valid) {
-        return { ok: false, status: 400, error: normalized.error };
-      }
+      if (!normalized.valid) return { ok: false, status: 400, error: normalized.error };
       maskedPhone = normalized.masked;
-      phoneHash = this.hashValue(`phone:${normalized.e164}`);
+      phoneHash = hashHmacHex(this.secret, `phone:${normalized.e164}`);
     }
-
     return this.finalizeBooking({
       eventId: payload.eventId,
       venueId: payload.venueId,
@@ -1461,21 +951,16 @@ export class BookingSecurityService {
     if (!['upi', 'card', 'netbanking'].includes(params.paymentMethod)) {
       return { ok: false, status: 400, error: 'Invalid payment method.' };
     }
-
     const seatCheck = this.validateVenueAndSeats({
       eventId: params.eventId,
       venueId: params.venueId,
       showtime: params.showtime,
       seatIds: params.seatIds,
     });
-    if (!seatCheck.ok) {
-      return seatCheck;
-    }
+    if (!seatCheck.ok) return seatCheck;
 
     const serverBookedSet = this.bookedSeatsBySlot.get(seatCheck.slotKey) ?? new Set<string>();
-    for (const s of seatCheck.reservedSeats) {
-      serverBookedSet.add(s.id);
-    }
+    for (const s of seatCheck.reservedSeats) serverBookedSet.add(s.id);
     this.bookedSeatsBySlot.set(seatCheck.slotKey, serverBookedSet);
 
     const booking = this.buildConfirmedBooking({
@@ -1515,12 +1000,13 @@ export class BookingSecurityService {
   }): ConfirmedBooking {
     const slotKey = `${params.event.id}::${params.venue.id}::${params.showtime}`;
     const bookingId = generateBookingId('MRD');
-    const passSignature = this.hashValue(
+    const passSignature = hashHmacHex(
+      this.secret,
       `${bookingId}:${slotKey}:${params.reservedSeats.map((s) => s.id).join(',')}:${params.pricing.total}:${params.phoneHash}`
     )
       .slice(0, 12)
       .toUpperCase();
-    const qrVerificationToken = this.hashValue(`qr:${bookingId}:${passSignature}`)
+    const qrVerificationToken = hashHmacHex(this.secret, `qr:${bookingId}:${passSignature}`)
       .slice(0, 20)
       .toUpperCase();
 
@@ -1576,11 +1062,10 @@ export class BookingSecurityService {
       return { ok: false, status: 400, error: 'Invalid booking ID.' };
     }
     const booking = this.confirmedBookings.get(bookingId);
-    if (!booking) {
-      return { ok: false, status: 404, error: 'Ticket pass not found.' };
-    }
+    if (!booking) return { ok: false, status: 404, error: 'Ticket pass not found.' };
+
     const ownerHash = this.bookingOwnerHash.get(bookingId);
-    if (!ownerHash || !this.safeEqualHex(ownerHash, phoneHash)) {
+    if (!ownerHash || !safeEqualHex(ownerHash, phoneHash)) {
       return {
         ok: false,
         status: 403,
@@ -1601,9 +1086,7 @@ export class BookingSecurityService {
     const slotKey = `${booking.eventId}::${venuePart}::${booking.showtime}`;
     const slotSet = this.bookedSeatsBySlot.get(slotKey);
     if (slotSet) {
-      for (const s of booking.seats) {
-        slotSet.delete(s.id);
-      }
+      for (const s of booking.seats) slotSet.delete(s.id);
     }
 
     this.saveToDisk();
@@ -1625,9 +1108,7 @@ export class BookingSecurityService {
     error?: string;
   } {
     const booking = this.getBookingPass(bookingId);
-    if (!booking) {
-      return { ok: false, status: 404, error: 'Ticket pass not found.' };
-    }
+    if (!booking) return { ok: false, status: 404, error: 'Ticket pass not found.' };
     if (booking.qrVerificationToken) {
       if (typeof code !== 'string' || code.trim().length === 0) {
         return { ok: false, status: 401, error: 'QR verification token is required.' };
@@ -1650,9 +1131,7 @@ export class BookingSecurityService {
     error?: string;
   } {
     const booking = this.getBookingPass(bookingId);
-    if (!booking) {
-      return { ok: false, status: 404, error: 'Ticket pass not found.' };
-    }
+    if (!booking) return { ok: false, status: 404, error: 'Ticket pass not found.' };
     if (!booking.qrVerificationToken || typeof code !== 'string' || !code.trim()) {
       return { ok: false, status: 400, error: 'QR verification code is required to redeem.' };
     }

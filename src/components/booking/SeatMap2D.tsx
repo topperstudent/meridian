@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, Eye, Sparkles, View } from 'lucide-react';
 import type { EventItem, VenueLocationOption } from '../../data/events';
 import {
@@ -33,6 +33,8 @@ export default function SeatMap2D({
   webglUnavailableReason,
 }: SeatMap2DProps) {
   const [activeTierFilter, setActiveTierFilter] = useState<string>('all');
+  const [liveAnnouncement, setLiveAnnouncement] = useState<string>('');
+  const seatButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   const sectionGroups = useMemo(() => {
     const filtered =
@@ -77,6 +79,65 @@ export default function SeatMap2D({
     }));
   }, [seats, activeTierFilter]);
 
+  const flatAvailableRows = useMemo(() => {
+    const rows: SeatData[][] = [];
+    for (const group of sectionGroups) {
+      for (const rowGroup of group.rows) {
+        const availableInRow = rowGroup.seats.filter((s) => s.status !== 'booked');
+        if (availableInRow.length > 0) {
+          rows.push(availableInRow);
+        }
+      }
+    }
+    return rows;
+  }, [sectionGroups]);
+
+  const seatCoordMap = useMemo(() => {
+    const map = new Map<string, { rowIndex: number; colIndex: number }>();
+    flatAvailableRows.forEach((rowSeats, rowIndex) => {
+      rowSeats.forEach((seat, colIndex) => {
+        map.set(seat.id, { rowIndex, colIndex });
+      });
+    });
+    return map;
+  }, [flatAvailableRows]);
+
+  const handleSeatKeyDown = useCallback(
+    (seatId: string, e: KeyboardEvent<HTMLButtonElement>) => {
+      const coord = seatCoordMap.get(seatId);
+      if (!coord) return;
+      const currentRow = flatAvailableRows[coord.rowIndex];
+      if (!currentRow) return;
+
+      let targetSeat: SeatData | undefined;
+      if (e.key === 'ArrowRight') {
+        targetSeat = currentRow[Math.min(currentRow.length - 1, coord.colIndex + 1)];
+      } else if (e.key === 'ArrowLeft') {
+        targetSeat = currentRow[Math.max(0, coord.colIndex - 1)];
+      } else if (e.key === 'Home') {
+        targetSeat = currentRow[0];
+      } else if (e.key === 'End') {
+        targetSeat = currentRow[currentRow.length - 1];
+      } else if (e.key === 'ArrowDown') {
+        const nextRow = flatAvailableRows[Math.min(flatAvailableRows.length - 1, coord.rowIndex + 1)];
+        if (nextRow) {
+          targetSeat = nextRow[Math.min(nextRow.length - 1, coord.colIndex)];
+        }
+      } else if (e.key === 'ArrowUp') {
+        const prevRow = flatAvailableRows[Math.max(0, coord.rowIndex - 1)];
+        if (prevRow) {
+          targetSeat = prevRow[Math.min(prevRow.length - 1, coord.colIndex)];
+        }
+      }
+
+      if (targetSeat && targetSeat.id !== seatId) {
+        e.preventDefault();
+        seatButtonRefs.current.get(targetSeat.id)?.focus();
+      }
+    },
+    [flatAvailableRows, seatCoordMap]
+  );
+
   const tierOpenCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const seat of seats) {
@@ -87,6 +148,26 @@ export default function SeatMap2D({
     return counts;
   }, [seats]);
 
+  const handleFilterChange = (nextKey: string, label: string, openCount: number) => {
+    setActiveTierFilter(nextKey);
+    setLiveAnnouncement(`Showing ${openCount} open seats in ${label}.`);
+  };
+
+  const handleSeatClick = (seat: SeatData) => {
+    const nextSelected = seat.status !== 'selected';
+    onToggleSeat(seat.id);
+    setLiveAnnouncement(
+      nextSelected
+        ? `Seat ${seat.id} in ${seat.section} selected, ${formatINR(seat.price)}.`
+        : `Seat ${seat.id} deselected.`
+    );
+  };
+
+  const handleBestSeatClick = () => {
+    onBestAvailable();
+    setLiveAnnouncement('Best available seat added to your selection.');
+  };
+
   const focalSurfaceLabel =
     event.venueType === 'cinema'
       ? `${venueChoice.hallOrGround} · SCREEN THIS WAY`
@@ -96,11 +177,17 @@ export default function SeatMap2D({
       ? `${venueChoice.hallOrGround} · HARDWOOD COURT`
       : `${venueChoice.hallOrGround} · MAIN STAGE THIS WAY`;
 
+  const totalOpenSeats = seats.filter((s) => s.status !== 'booked').length;
+
   return (
     <div
       data-testid="seat-map-2d"
       className="light-scroll h-full w-full overflow-y-auto bg-[#070a12] px-3 pt-24 pb-44 sm:px-6 sm:pt-28 lg:pt-28 lg:pb-10 lg:pr-[384px]"
     >
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {liveAnnouncement}
+      </div>
+
       <div className="mx-auto max-w-4xl space-y-4">
         {webglUnavailableReason && (
           <div
@@ -117,7 +204,7 @@ export default function SeatMap2D({
           <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
             <button
               type="button"
-              onClick={() => setActiveTierFilter('all')}
+              onClick={() => handleFilterChange('all', 'All Sections', totalOpenSeats)}
               aria-pressed={activeTierFilter === 'all'}
               className={`min-h-[38px] shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 activeTierFilter === 'all'
@@ -125,7 +212,7 @@ export default function SeatMap2D({
                   : 'bg-white/8 text-slate-200 hover:bg-white/15'
               }`}
             >
-              All Sections ({seats.filter((s) => s.status !== 'booked').length})
+              All Sections ({totalOpenSeats})
             </button>
             {tiers.map((tier) => {
               const active = activeTierFilter === tier.key;
@@ -134,7 +221,7 @@ export default function SeatMap2D({
                 <button
                   key={tier.key}
                   type="button"
-                  onClick={() => setActiveTierFilter(tier.key)}
+                  onClick={() => handleFilterChange(tier.key, tier.shortLabel, openCount)}
                   aria-pressed={active}
                   className={`min-h-[38px] shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                     active
@@ -151,7 +238,7 @@ export default function SeatMap2D({
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              onClick={onBestAvailable}
+              onClick={handleBestSeatClick}
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 transition-colors cursor-pointer"
             >
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
@@ -175,6 +262,9 @@ export default function SeatMap2D({
         <div className="rounded-2xl border border-sky-400/30 bg-gradient-to-b from-sky-500/20 to-slate-900/80 px-4 py-3 text-center">
           <p className="font-mono text-[11px] font-bold tracking-widest text-sky-200 uppercase">
             {focalSurfaceLabel}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-300">
+            Use Tab or Arrow keys to navigate between open seats and Enter or Space to select.
           </p>
         </div>
 
@@ -222,10 +312,11 @@ export default function SeatMap2D({
                 </span>
               </div>
 
-              <div className="space-y-2.5">
+              <div className="space-y-2.5" role="grid" aria-label={`${group.section} seats`}>
                 {group.rows.map((rowGroup) => (
                   <div
                     key={`${group.section}-${rowGroup.row}`}
+                    role="row"
                     className="flex items-center gap-2.5"
                   >
                     <span className="w-10 shrink-0 font-mono text-[11px] font-semibold text-slate-300">
@@ -239,8 +330,12 @@ export default function SeatMap2D({
                         const isSightline = seatedSeatId === seat.id;
 
                         return (
-                          <div key={seat.id} className="flex shrink-0 items-center gap-0.5">
+                          <div key={seat.id} role="gridcell" className="flex shrink-0 items-center gap-0.5">
                             <button
+                              ref={(el) => {
+                                if (el) seatButtonRefs.current.set(seat.id, el);
+                                else seatButtonRefs.current.delete(seat.id);
+                              }}
                               type="button"
                               data-testid={`seat-2d-${seat.id}`}
                               disabled={isBooked}
@@ -254,7 +349,8 @@ export default function SeatMap2D({
                                   ? 'Selected'
                                   : 'Available'
                               }`}
-                              onClick={() => onToggleSeat(seat.id)}
+                              onClick={() => handleSeatClick(seat)}
+                              onKeyDown={(e) => handleSeatKeyDown(seat.id, e)}
                               className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1 rounded-lg border px-2 font-mono text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${
                                 isBooked
                                   ? 'cursor-not-allowed border-rose-900/70 bg-rose-950/60 text-rose-300/60 line-through'

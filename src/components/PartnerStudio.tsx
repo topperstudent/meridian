@@ -310,7 +310,11 @@ export default function PartnerStudio({
   }, [listings]);
 
   return (
-    <main className="mx-auto max-w-7xl px-3 pb-20 pt-5 sm:px-6 sm:pt-6 lg:px-8">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="mx-auto max-w-7xl px-3 pb-20 pt-5 focus:outline-none sm:px-6 sm:pt-6 lg:px-8"
+    >
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-[#0e1526] px-4 py-4 text-white shadow-lg sm:mb-8 sm:px-6 sm:py-5">
         <div>
           <p className="text-xs font-semibold tracking-wide text-amber-300">

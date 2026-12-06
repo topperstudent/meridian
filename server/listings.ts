@@ -2,174 +2,42 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import {
   AREA_OPTIONS,
-  EVENTS,
   type EventCategory,
   type EventItem,
-  type TierPrices,
   type VenueLocationOption,
-  type VenueType,
   type VenueVibeKey,
 } from '../src/data/events.ts';
+import {
+  categoryToVenueType,
+  cloneDefaultEvents,
+  defaultPosterForCategory,
+  defaultTiersForVenue,
+  hashPasswordScrypt,
+  isPlainRecord,
+  issuePartnerAuthToken,
+  slugify,
+  validateSafePosterUrl,
+  validateTierPrices,
+  verifyPartnerAuthToken,
+  verifyPasswordScrypt,
+  type CreateListingInput,
+  type ListingSnapshotPayload,
+  type ManagedListingView,
+  type PartnerAccountRecord,
+  type PartnerAuthSession,
+  type UpdateListingInput,
+} from './listingHelpers.ts';
 import { atomicWriteFileSync, type DurableStorageAdapter } from './storage.ts';
 
-export interface PartnerAuthSession {
-  partnerId: string;
-  organizationName: string;
-  email: string;
-  role: 'partner' | 'admin';
-}
+export { validateSafePosterUrl };
+export type {
+  CreateListingInput,
+  ManagedListingView,
+  PartnerAuthSession,
+  UpdateListingInput,
+};
 
-interface PartnerAccountRecord {
-  id: string;
-  organizationName: string;
-  email: string;
-  passwordHash: string;
-  createdAt: string;
-}
-
-export interface ManagedListingView {
-  venueId: string;
-  eventId: string;
-  eventTitle: string;
-  category: EventCategory;
-  venueType: VenueType;
-  venueName: string;
-  areaTag: string;
-  hallOrGround: string;
-  features: string;
-  vibe: VenueVibeKey;
-  showtimes: string[];
-  seatCount?: number;
-  tierPrices: TierPrices;
-  status: 'live' | 'paused';
-  ownerId: string;
-  ownerName: string;
-  distanceKmByArea: Record<string, number>;
-  createdAt: string;
-}
-
-export interface CreateListingInput {
-  mode: 'new_event' | 'add_venue';
-  existingEventId?: string;
-  category?: EventCategory;
-  title?: string;
-  subtitle?: string;
-  metaLine?: string;
-  venueName: string;
-  areaId: string;
-  distanceKm: number;
-  hallOrGround: string;
-  features: string;
-  vibe: VenueVibeKey;
-  showtimes: string[];
-  seatCount?: number;
-  tierPrices: TierPrices;
-  homeTeam?: string;
-  awayTeam?: string;
-}
-
-export interface UpdateListingInput {
-  hallOrGround?: string;
-  features?: string;
-  vibe?: VenueVibeKey;
-  showtimes?: string[];
-  seatCount?: number;
-  tierPrices?: TierPrices;
-  status?: 'live' | 'paused';
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
-export function validateSafePosterUrl(raw: string): boolean {
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 512) return false;
-  if (trimmed.startsWith('/src/assets/') || trimmed.startsWith('/assets/')) {
-    return !trimmed.includes('..') && !trimmed.includes('//');
-  }
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:') return false;
-    if (parsed.username || parsed.password) return false;
-    const host = parsed.hostname.toLowerCase();
-    if (
-      host === 'localhost' ||
-      host.endsWith('.localhost') ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal') ||
-      host === '0.0.0.0' ||
-      host === '::1' ||
-      host === '[::1]'
-    ) {
-      return false;
-    }
-    if (/^127\.|^10\.|^192\.168\.|^169\.254\.|^0\./.test(host)) {
-      return false;
-    }
-    const octets = host.split('.');
-    if (octets.length === 4 && octets[0] === '172') {
-      const second = Number(octets[1]);
-      if (second >= 16 && second <= 31) return false;
-    }
-    if (host.includes(':')) {
-      const lowerHex = host.replace(/^\[|\]$/g, '');
-      if (/^(fc|fd|fe80|::1$)/i.test(lowerHex)) return false;
-    }
-    return host.includes('.');
-  } catch {
-    return false;
-  }
-}
-
-function defaultTiersForVenue(venueType: VenueType): TierPrices {
-  if (venueType === 'cinema') return { front: 350, mid: 550, vip: 950 };
-  if (venueType === 'football') return { front: 750, mid: 1500, vip: 3200 };
-  if (venueType === 'basketball') return { front: 800, mid: 1600, vip: 3600 };
-  return { front: 600, mid: 1200, vip: 2500 };
-}
-
-function categoryToVenueType(category: EventCategory): VenueType {
-  if (category === 'Movies') return 'cinema';
-  if (category === 'Football') return 'football';
-  if (category === 'Basketball') return 'basketball';
-  return 'show';
-}
-
-function defaultPosterForCategory(category: EventCategory): string {
-  if (category === 'Movies') return '/src/assets/images/hero_eetha_cinema_1796533406131.webp';
-  if (category === 'Football') return '/src/assets/images/football_stadium_night_1796533408139.webp';
-  if (category === 'Basketball') return '/src/assets/images/basketball_arena_night_1796548121549.jpg';
-  return '/src/assets/images/concert_arena_show_1796533408837.webp';
-}
-
-function slugify(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 32);
-}
-
-function cloneDefaultEvents(): EventItem[] {
-  return EVENTS.map((ev) => ({
-    ...ev,
-    showtimes: [...ev.showtimes],
-    venues: ev.venues.map((v) => ({
-      ...v,
-      distanceKmByArea: { ...v.distanceKmByArea },
-      showtimes: [...v.showtimes],
-      tierPrices: v.tierPrices ? { ...v.tierPrices } : defaultTiersForVenue(ev.venueType),
-      ownerId: v.ownerId ?? 'platform',
-      ownerName: v.ownerName ?? 'Meridian Verified',
-    })),
-  }));
-}
-
+/** Manages organizer/admin accounts and CRUD operations over Meridian's live venue catalog. */
 export class PartnerListingService {
   private readonly secret: string;
   private readonly envAdminPasscodeFn: () => string;
@@ -219,13 +87,7 @@ export class PartnerListingService {
     this.loadFromDisk();
   }
 
-  private applySnapshot(raw: {
-    claimedAdminHash?: string | null;
-    partners?: PartnerAccountRecord[];
-    events?: EventItem[];
-    pausedVenueIds?: string[];
-    listingMeta?: Array<[string, { ownerId: string; ownerName: string; createdAt: string; eventId: string }]>;
-  }): void {
+  private applySnapshot(raw: ListingSnapshotPayload): void {
     if (typeof raw.claimedAdminHash === 'string' && raw.claimedAdminHash.startsWith('scrypt:')) {
       this.claimedAdminHash = raw.claimedAdminHash;
     }
@@ -257,16 +119,8 @@ export class PartnerListingService {
   public async hydrateFromStorage(): Promise<void> {
     if (!this.storage) return;
     try {
-      const snap = await this.storage.getJson<{
-        claimedAdminHash?: string | null;
-        partners?: PartnerAccountRecord[];
-        events?: EventItem[];
-        pausedVenueIds?: string[];
-        listingMeta?: Array<[string, { ownerId: string; ownerName: string; createdAt: string; eventId: string }]>;
-      }>('listings-state');
-      if (snap && typeof snap === 'object') {
-        this.applySnapshot(snap);
-      }
+      const snap = await this.storage.getJson<ListingSnapshotPayload>('listings-state');
+      if (snap && typeof snap === 'object') this.applySnapshot(snap);
     } catch {
       // Keep local catalog operational
     }
@@ -291,13 +145,7 @@ export class PartnerListingService {
     if (!this.persistPath) return;
     try {
       if (!fs.existsSync(this.persistPath)) return;
-      const raw = JSON.parse(fs.readFileSync(this.persistPath, 'utf8')) as {
-        claimedAdminHash?: string | null;
-        partners?: PartnerAccountRecord[];
-        events?: EventItem[];
-        pausedVenueIds?: string[];
-        listingMeta?: Array<[string, { ownerId: string; ownerName: string; createdAt: string; eventId: string }]>;
-      };
+      const raw = JSON.parse(fs.readFileSync(this.persistPath, 'utf8')) as ListingSnapshotPayload;
       this.applySnapshot(raw);
     } catch {
       // ignore corrupt or unreadable state file
@@ -324,69 +172,8 @@ export class PartnerListingService {
     }
   }
 
-  private hashPasswordScrypt(password: string): string {
-    const salt = crypto.randomBytes(16).toString('hex');
-    const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-    return `scrypt:${salt}:${derived}`;
-  }
-
-  private verifyPasswordScrypt(password: string, stored: string): boolean {
-    const parts = stored.split(':');
-    if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
-    const [, salt, hashHex] = parts;
-    const candidate = crypto.scryptSync(password, salt, 64);
-    const storedBuf = Buffer.from(hashHex, 'hex');
-    if (candidate.length !== storedBuf.length) return false;
-    return crypto.timingSafeEqual(candidate, storedBuf);
-  }
-
-  private issueAuthToken(session: PartnerAuthSession): string {
-    const payload = {
-      ...session,
-      exp: Date.now() + 8 * 60 * 60 * 1000,
-    };
-    const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-    const sig = crypto
-      .createHmac('sha256', this.secret)
-      .update(`auth:${payloadB64}`)
-      .digest('base64url');
-    return `${payloadB64}.${sig}`;
-  }
-
   public verifyAuthToken(authHeader: string | undefined): PartnerAuthSession | null {
-    if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
-      return null;
-    }
-    const token = authHeader.slice(7).trim();
-    const parts = token.split('.');
-    if (parts.length !== 2) return null;
-    const [payloadB64, sigB64] = parts;
-    const expectedSig = crypto
-      .createHmac('sha256', this.secret)
-      .update(`auth:${payloadB64}`)
-      .digest('base64url');
-
-    const a = Buffer.from(sigB64, 'utf8');
-    const b = Buffer.from(expectedSig, 'utf8');
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-      return null;
-    }
-
-    try {
-      const parsed = JSON.parse(
-        Buffer.from(payloadB64, 'base64url').toString('utf8')
-      ) as PartnerAuthSession & { exp?: number };
-      if (!parsed.exp || Date.now() > parsed.exp) return null;
-      if (!parsed.partnerId || !parsed.organizationName || !parsed.role) return null;
-      return {
-        partnerId: parsed.partnerId,
-        organizationName: parsed.organizationName,
-        email: parsed.email,
-        role: parsed.role,
-      };
-    } catch {
-      return null;
-    }
+    return verifyPartnerAuthToken(this.secret, authHeader);
   }
 
   public getAdminAuthStatus(): {
@@ -394,14 +181,9 @@ export class PartnerListingService {
     claimed: boolean;
     needsFirstRunClaim: boolean;
   } {
-    const envCode = this.envAdminPasscodeFn();
-    const envConfigured = envCode.length > 0;
+    const envConfigured = this.envAdminPasscodeFn().length > 0;
     const claimed = this.claimedAdminHash !== null;
-    return {
-      envConfigured,
-      claimed,
-      needsFirstRunClaim: !envConfigured && !claimed,
-    };
+    return { envConfigured, claimed, needsFirstRunClaim: !envConfigured && !claimed };
   }
 
   public claimFirstRunAdmin(passcode: string): {
@@ -411,8 +193,7 @@ export class PartnerListingService {
     session?: PartnerAuthSession;
     error?: string;
   } {
-    const status = this.getAdminAuthStatus();
-    if (!status.needsFirstRunClaim) {
+    if (!this.getAdminAuthStatus().needsFirstRunClaim) {
       return {
         ok: false,
         status: 409,
@@ -426,7 +207,7 @@ export class PartnerListingService {
         error: 'Admin passcode must be at least 6 characters.',
       };
     }
-    this.claimedAdminHash = this.hashPasswordScrypt(passcode.trim());
+    this.claimedAdminHash = hashPasswordScrypt(passcode.trim());
     this.saveToDisk();
     const session: PartnerAuthSession = {
       partnerId: 'admin',
@@ -437,7 +218,7 @@ export class PartnerListingService {
     return {
       ok: true,
       status: 201,
-      token: this.issueAuthToken(session),
+      token: issuePartnerAuthToken(this.secret, session),
       session,
     };
   }
@@ -455,14 +236,12 @@ export class PartnerListingService {
 
     const envPasscode = this.envAdminPasscodeFn();
     let valid = false;
-
     if (envPasscode.length > 0) {
-      // Env secret always overrides claimed fallback hash
       const a = crypto.createHash('sha256').update(passcode.trim()).digest();
       const b = crypto.createHash('sha256').update(envPasscode).digest();
       valid = crypto.timingSafeEqual(a, b);
     } else if (this.claimedAdminHash) {
-      valid = this.verifyPasswordScrypt(passcode.trim(), this.claimedAdminHash);
+      valid = verifyPasswordScrypt(passcode.trim(), this.claimedAdminHash);
     } else {
       return {
         ok: false,
@@ -484,7 +263,7 @@ export class PartnerListingService {
     return {
       ok: true,
       status: 200,
-      token: this.issueAuthToken(session),
+      token: issuePartnerAuthToken(this.secret, session),
       session,
     };
   }
@@ -515,11 +294,7 @@ export class PartnerListingService {
       return { ok: false, status: 400, error: 'Enter a valid email address.' };
     }
     if (password.length < 6 || password.length > 100) {
-      return {
-        ok: false,
-        status: 400,
-        error: 'Password must be at least 6 characters.',
-      };
+      return { ok: false, status: 400, error: 'Password must be at least 6 characters.' };
     }
     if (this.partnersByEmail.has(email)) {
       return {
@@ -530,14 +305,13 @@ export class PartnerListingService {
     }
 
     const id = `ptr_${crypto.randomBytes(8).toString('hex')}`;
-    const record: PartnerAccountRecord = {
+    this.partnersByEmail.set(email, {
       id,
       organizationName: org,
       email,
-      passwordHash: this.hashPasswordScrypt(password),
+      passwordHash: hashPasswordScrypt(password),
       createdAt: new Date().toISOString(),
-    };
-    this.partnersByEmail.set(email, record);
+    });
     this.saveToDisk();
 
     const session: PartnerAuthSession = {
@@ -549,7 +323,7 @@ export class PartnerListingService {
     return {
       ok: true,
       status: 201,
-      token: this.issueAuthToken(session),
+      token: issuePartnerAuthToken(this.secret, session),
       session,
     };
   }
@@ -568,7 +342,7 @@ export class PartnerListingService {
     }
 
     const rec = this.partnersByEmail.get(email);
-    if (!rec || !this.verifyPasswordScrypt(password, rec.passwordHash)) {
+    if (!rec || !verifyPasswordScrypt(password, rec.passwordHash)) {
       return { ok: false, status: 401, error: 'Invalid email or password.' };
     }
 
@@ -581,7 +355,7 @@ export class PartnerListingService {
     return {
       ok: true,
       status: 200,
-      token: this.issueAuthToken(session),
+      token: issuePartnerAuthToken(this.secret, session),
       session,
     };
   }
@@ -603,7 +377,7 @@ export class PartnerListingService {
         id: `ptr_${cleanSlug}_${crypto.randomBytes(3).toString('hex')}`,
         organizationName: org,
         email,
-        passwordHash: this.hashPasswordScrypt(crypto.randomBytes(16).toString('hex')),
+        passwordHash: hashPasswordScrypt(crypto.randomBytes(16).toString('hex')),
         createdAt: new Date().toISOString(),
       };
       this.partnersByEmail.set(email, rec);
@@ -618,7 +392,7 @@ export class PartnerListingService {
     return {
       ok: true,
       status: 200,
-      token: this.issueAuthToken(session),
+      token: issuePartnerAuthToken(this.secret, session),
       session,
     };
   }
@@ -635,11 +409,7 @@ export class PartnerListingService {
               : ev.startingPrice
           )
         );
-        return {
-          ...ev,
-          startingPrice: minPrice,
-          venues: liveVenues,
-        };
+        return { ...ev, startingPrice: minPrice, venues: liveVenues };
       })
       .filter((e): e is EventItem => e !== null);
   }
@@ -685,31 +455,11 @@ export class PartnerListingService {
           createdAt: '2026-12-01',
           eventId: ev.id,
         };
-        if (session.role !== 'admin' && meta.ownerId !== session.partnerId) {
-          continue;
-        }
+        if (session.role !== 'admin' && meta.ownerId !== session.partnerId) continue;
         out.push(this.toManagedListingView(ev, v, meta));
       }
     }
     return out.reverse();
-  }
-
-  private validateTierPrices(tp: TierPrices | undefined): { valid: boolean; error?: string; clean?: TierPrices } {
-    if (!tp || typeof tp !== 'object') {
-      return { valid: false, error: 'Ticket tier prices are required.' };
-    }
-    const front = Math.round(Number(tp.front));
-    const mid = Math.round(Number(tp.mid));
-    const vip = Math.round(Number(tp.vip));
-    for (const val of [front, mid, vip]) {
-      if (!Number.isFinite(val) || val < 100 || val > 25000) {
-        return {
-          valid: false,
-          error: 'Each ticket tier price must be between ₹100 and ₹25,000.',
-        };
-      }
-    }
-    return { valid: true, clean: { front, mid, vip } };
   }
 
   public createListing(
@@ -741,9 +491,7 @@ export class PartnerListingService {
     if (venueName.length < 2 || venueName.length > 80) {
       return { ok: false, status: 400, error: 'Theater/ground name must be 2–80 characters.' };
     }
-    if (!areaObj) {
-      return { ok: false, status: 400, error: 'Select a valid service area.' };
-    }
+    if (!areaObj) return { ok: false, status: 400, error: 'Select a valid service area.' };
     if (!Number.isFinite(distanceKm) || distanceKm < 0.1 || distanceKm > 60) {
       return { ok: false, status: 400, error: 'Distance from area must be 0.1–60 km.' };
     }
@@ -764,12 +512,11 @@ export class PartnerListingService {
       return { ok: false, status: 400, error: 'Provide at least one showtime or kick-off slot.' };
     }
 
-    const tierCheck = this.validateTierPrices(input.tierPrices);
+    const tierCheck = validateTierPrices(input.tierPrices);
     if (!tierCheck.valid || !tierCheck.clean) {
       return { ok: false, status: 400, error: tierCheck.error };
     }
 
-    // Build realistic distances across all 4 service areas anchored around selected area
     const distanceKmByArea: Record<string, number> = Object.fromEntries(
       AREA_OPTIONS.map((a, idx) => [
         a.id,
@@ -803,12 +550,9 @@ export class PartnerListingService {
     };
 
     let targetEvent: EventItem | undefined;
-
     if (input.mode === 'add_venue') {
       targetEvent = this.events.find((e) => e.id === input.existingEventId);
-      if (!targetEvent) {
-        return { ok: false, status: 404, error: 'Target movie/event not found.' };
-      }
+      if (!targetEvent) return { ok: false, status: 404, error: 'Target movie/event not found.' };
       targetEvent.venues.unshift(newVenue);
       targetEvent.startingPrice = Math.min(
         targetEvent.startingPrice,
@@ -896,7 +640,6 @@ export class PartnerListingService {
       hour: '2-digit',
       minute: '2-digit',
     });
-
     const createdMeta = {
       ownerId: session.partnerId,
       ownerName: session.organizationName,
@@ -939,16 +682,12 @@ export class PartnerListingService {
     updates: UpdateListingInput
   ): { ok: boolean; status: number; listing?: ManagedListingView; error?: string } {
     const authCheck = this.getAuthorizedMeta(session, venueId, 'modify');
-    if (!authCheck.ok) {
-      return { ok: false, status: authCheck.status, error: authCheck.error };
-    }
+    if (!authCheck.ok) return { ok: false, status: authCheck.status, error: authCheck.error };
     const { meta } = authCheck;
 
     const ev = this.events.find((e) => e.id === meta.eventId);
     const venue = ev?.venues.find((v) => v.id === venueId);
-    if (!ev || !venue) {
-      return { ok: false, status: 404, error: 'Event venue record missing.' };
-    }
+    if (!ev || !venue) return { ok: false, status: 404, error: 'Event venue record missing.' };
 
     if (typeof updates.hallOrGround === 'string' && updates.hallOrGround.trim().length >= 2) {
       venue.hallOrGround = updates.hallOrGround.trim().slice(0, 60);
@@ -973,7 +712,7 @@ export class PartnerListingService {
       venue.showtimes = cleanSt;
     }
     if (updates.tierPrices) {
-      const check = this.validateTierPrices(updates.tierPrices);
+      const check = validateTierPrices(updates.tierPrices);
       if (!check.valid || !check.clean) {
         return { ok: false, status: 400, error: check.error };
       }
@@ -986,19 +725,11 @@ export class PartnerListingService {
       }
       venue.seatCount = sc;
     }
-    if (updates.status === 'paused') {
-      this.pausedVenueIds.add(venueId);
-    } else if (updates.status === 'live') {
-      this.pausedVenueIds.delete(venueId);
-    }
+    if (updates.status === 'paused') this.pausedVenueIds.add(venueId);
+    else if (updates.status === 'live') this.pausedVenueIds.delete(venueId);
 
     this.saveToDisk();
-
-    return {
-      ok: true,
-      status: 200,
-      listing: this.toManagedListingView(ev, venue, meta),
-    };
+    return { ok: true, status: 200, listing: this.toManagedListingView(ev, venue, meta) };
   }
 
   public deleteListing(
@@ -1006,9 +737,7 @@ export class PartnerListingService {
     venueId: string
   ): { ok: boolean; status: number; error?: string } {
     const authCheck = this.getAuthorizedMeta(session, venueId, 'remove');
-    if (!authCheck.ok) {
-      return { ok: false, status: authCheck.status, error: authCheck.error };
-    }
+    if (!authCheck.ok) return { ok: false, status: authCheck.status, error: authCheck.error };
     const { meta } = authCheck;
 
     const evIndex = this.events.findIndex((e) => e.id === meta.eventId);
@@ -1022,9 +751,7 @@ export class PartnerListingService {
         };
       }
       ev.venues = ev.venues.filter((v) => v.id !== venueId);
-      if (ev.venues.length === 0) {
-        this.events.splice(evIndex, 1);
-      }
+      if (ev.venues.length === 0) this.events.splice(evIndex, 1);
     }
 
     this.pausedVenueIds.delete(venueId);

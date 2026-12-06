@@ -351,7 +351,12 @@ export default function VenueBookingView({
   };
 
   return (
-    <div className="fixed inset-0 z-10 h-[100dvh] w-full overflow-hidden bg-[#070a12]">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      aria-label={`Seat booking for ${event.title}`}
+      className="fixed inset-0 z-10 h-[100dvh] w-full overflow-hidden bg-[#070a12] focus:outline-none"
+    >
       {viewMode === '3d' && !webglError ? (
         <VenueViewport
           event={event}
@@ -627,6 +632,6 @@ export default function VenueBookingView({
           />
         </Suspense>
       )}
-    </div>
+    </main>
   );
 }

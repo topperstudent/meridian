@@ -173,7 +173,11 @@ export default function TicketVerifyView({
   const BannerIcon = banner?.icon ?? ShieldCheck;
 
   return (
-    <main className="min-h-screen bg-[#f4f6fb] px-4 py-8 text-slate-900 sm:px-6">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="min-h-screen bg-[#f4f6fb] px-4 py-8 text-slate-900 focus:outline-none sm:px-6"
+    >
       <div className="mx-auto max-w-xl">
         <div className="mb-5 flex items-center justify-between gap-3">
           <button

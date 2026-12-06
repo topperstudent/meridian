@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { EventItem } from '../data/events';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 
 interface MovieClipModalProps {
   event: EventItem | null;
@@ -24,6 +25,7 @@ export default function MovieClipModal({
   onClose,
   onBookMovie,
 }: MovieClipModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [playing, setPlaying] = useState(true);
   const [progressSec, setProgressSec] = useState(0);
@@ -38,13 +40,13 @@ export default function MovieClipModal({
     setPlaying(true);
     setProgressSec(0);
     progressRef.current = 0;
+  }, [event]);
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [event, onClose]);
+  useDialogA11y({
+    isOpen: Boolean(event),
+    dialogRef,
+    onClose,
+  });
 
   // Optional subtle synthesized ambient cinema chord when sound is toggled on
   useEffect(() => {
@@ -235,7 +237,9 @@ export default function MovieClipModal({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-white/15 bg-[#0a0f1d] text-white shadow-2xl sm:rounded-2xl"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="flex max-h-[94dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-white/15 bg-[#0a0f1d] text-white shadow-2xl focus:outline-none sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-5">

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
 import { ShieldCheck, Smartphone, Ticket, X } from 'lucide-react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { formatINR, type ConfirmedBooking } from '../utils/bookingLogic';
 import TicketPassModal from './TicketPassModal';
 
@@ -36,20 +37,19 @@ export default function MyBookingsModal({
   onCancelBooking,
   onClose,
 }: MyBookingsModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
 
   const selectedTicket = selectedBookingId
     ? bookings.find((b) => b.bookingId === selectedBookingId) ?? null
     : null;
 
-  useEffect(() => {
-    if (!isOpen || selectedTicket) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, selectedTicket, onClose]);
+  useDialogA11y({
+    isOpen: isOpen && !selectedTicket,
+    dialogRef,
+    onClose,
+    closeOnEscape: !selectedTicket,
+  });
 
   if (!isOpen) return null;
 
@@ -73,7 +73,9 @@ export default function MyBookingsModal({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-2xl"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl focus:outline-none sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between bg-[#0e1526] px-4 py-4 text-white sm:px-6">

@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { KeyRound, Phone, ShieldCheck, Smartphone, X } from 'lucide-react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { safeFetchJson } from '../utils/apiClient';
 import { validateIndianMobile } from '../utils/bookingLogic';
 
@@ -22,6 +23,7 @@ export default function CustomerAuthModal({
   onClose,
   onAuthenticated,
 }: CustomerAuthModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [phone, setPhone] = useState(initialPhone);
   const [otp, setOtp] = useState('');
@@ -44,14 +46,14 @@ export default function CustomerAuthModal({
     return () => window.clearTimeout(t);
   }, [cooldownSec]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  useDialogA11y({
+    isOpen,
+    dialogRef,
+    onClose: () => {
+      if (!busy) onClose();
+    },
+    closeOnEscape: !busy,
+  });
 
   if (!isOpen) return null;
 
@@ -168,7 +170,9 @@ export default function CustomerAuthModal({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-2xl"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl focus:outline-none sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between bg-[#0e1526] px-4 py-4 text-white sm:px-6">

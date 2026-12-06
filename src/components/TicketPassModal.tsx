@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   Ban,
@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { EVENTS } from '../data/events';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { safeFetchJson } from '../utils/apiClient';
 import {
   formatINR,
@@ -160,6 +161,7 @@ export default function TicketPassModal({
   onBookingUpdated,
   onCancelBooking,
 }: TicketPassModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
@@ -217,13 +219,11 @@ export default function TicketPassModal({
     return EVENTS.find((e) => e.id === booking.eventId)?.dateLabel ?? '';
   }, [booking.eventDateLabel, booking.eventId]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  useDialogA11y({
+    isOpen: true,
+    dialogRef,
+    onClose,
+  });
 
   const badge = getStatusBadgeInfo(booking);
   const status = booking.paymentStatus ?? (booking.isDemo ? 'demo' : 'paid_test');
@@ -297,8 +297,10 @@ export default function TicketPassModal({
       aria-labelledby="ticket-pass-title"
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         id="printable-ticket-card"
-        className="flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-2xl"
+        className="flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl focus:outline-none sm:rounded-2xl"
       >
         {/* Obsidian Ticket Header */}
         <div className="flex items-center justify-between bg-[#0e1526] px-4 py-4 text-white sm:px-6">

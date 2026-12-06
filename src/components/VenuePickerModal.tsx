@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, LocateFixed, MapPin, Navigation, Sparkles, X } from 'lucide-react';
 import {
   AREA_OPTIONS,
   type EventItem,
   type VenueLocationOption,
 } from '../data/events';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import {
   formatINR,
   getNearbyVenuesForEvent,
@@ -38,6 +39,7 @@ export default function VenuePickerModal({
   onConfirmVenue,
   onClose,
 }: VenuePickerModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const [localSort, setLocalSort] = useState<'nearest' | 'cheapest'>(sortBy);
   useEffect(() => {
     setLocalSort(sortBy);
@@ -77,14 +79,11 @@ export default function VenuePickerModal({
     setSelectedShowtime(first.showtimes[0] ?? event.showtimes[0]);
   }, [event, areaId, nearbyVenues]);
 
-  useEffect(() => {
-    if (!event) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [event, onClose]);
+  useDialogA11y({
+    isOpen: Boolean(event),
+    dialogRef,
+    onClose,
+  });
 
   if (!event) return null;
 
@@ -122,7 +121,9 @@ export default function VenuePickerModal({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-2xl"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl focus:outline-none sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Dark Obsidian Header Band */}

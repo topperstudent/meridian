@@ -1,19 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
-  CreditCard,
-  Lock,
-  Mail,
-  Phone,
-  RotateCcw,
-  ShieldCheck,
-  User,
-  X,
-  XCircle,
-} from 'lucide-react';
+import { CreditCard, RotateCcw, X } from 'lucide-react';
 import type { EventItem, VenueLocationOption } from '../data/events';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { safeFetchJson } from '../utils/apiClient';
 import {
   formatINR,
@@ -24,25 +12,19 @@ import {
   type SeatData,
 } from '../utils/bookingLogic';
 import { localConfirmDirectBooking } from '../utils/localFallback';
+import {
+  loadRazorpayCheckoutScript,
+  type RazorpayCheckoutSuccess,
+} from '../utils/razorpayClient';
+import CheckoutDetailsForm from './checkout/CheckoutDetailsForm';
+import {
+  CheckoutFailedPanel,
+  CheckoutOfflineDemoPanel,
+  SandboxPayPanel,
+} from './checkout/CheckoutStatusPanels';
+import CheckoutSummaryCard from './checkout/CheckoutSummaryCard';
 
 export type PaymentMethod = 'upi' | 'card' | 'netbanking' | 'razorpay';
-
-interface RazorpayCheckoutSuccess {
-  razorpay_payment_id: string;
-  razorpay_order_id: string;
-  razorpay_signature: string;
-}
-
-interface RazorpayInstance {
-  open: () => void;
-  on: (event: string, handler: (resp: { error?: { description?: string } }) => void) => void;
-}
-
-declare global {
-  interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => RazorpayInstance;
-  }
-}
 
 interface SecureCheckoutModalProps {
   isOpen: boolean;
@@ -68,35 +50,6 @@ interface ActiveOrderState {
   serverPricing: PricingResult;
 }
 
-let razorpayScriptPromise: Promise<boolean> | null = null;
-
-function loadRazorpayCheckoutScript(): Promise<boolean> {
-  if (typeof window === 'undefined') return Promise.resolve(false);
-  if (typeof window.Razorpay === 'function') return Promise.resolve(true);
-  if (razorpayScriptPromise) return razorpayScriptPromise;
-
-  razorpayScriptPromise = new Promise<boolean>((resolve) => {
-    const existing = document.querySelector<HTMLScriptElement>(
-      'script[src="https://checkout.razorpay.com/v1/checkout.js"]'
-    );
-    if (existing) {
-      existing.addEventListener('load', () => resolve(typeof window.Razorpay === 'function'), {
-        once: true,
-      });
-      existing.addEventListener('error', () => resolve(false), { once: true });
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.async = true;
-    script.onload = () => resolve(typeof window.Razorpay === 'function');
-    script.onerror = () => resolve(false);
-    document.head.appendChild(script);
-  });
-
-  return razorpayScriptPromise;
-}
-
 export default function SecureCheckoutModal({
   isOpen,
   event,
@@ -109,6 +62,7 @@ export default function SecureCheckoutModal({
   onSuccess,
   onSlotRefreshNeeded,
 }: SecureCheckoutModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState(initialPhone);
   const [email, setEmail] = useState('');
@@ -177,20 +131,19 @@ export default function SecureCheckoutModal({
     onClose();
   }, [activeOrder?.lockId, releaseActiveLock, onClose]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) {
-        void handleCloseSafe();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, busy, handleCloseSafe]);
+  useDialogA11y({
+    isOpen,
+    dialogRef,
+    onClose: () => {
+      if (!busy) void handleCloseSafe();
+    },
+    closeOnEscape: !busy,
+  });
 
   if (!isOpen) return null;
 
   const venueShortName = venueChoice.name.split('·')[0].trim();
+  const displayPricing = activeOrder?.serverPricing ?? pricing;
 
   const runLiveValidation = (next = { fullName, mobile: phone, email }) => {
     const check = validateCustomerDetails(next);
@@ -363,9 +316,7 @@ export default function SecureCheckoutModal({
         !orderRes.data.amountPaise
       ) {
         setErrorMsg(
-          orderRes.error ||
-            orderRes.data?.error ||
-            'Unable to lock seats and create Razorpay order.'
+          orderRes.error || orderRes.data?.error || 'Unable to lock seats and create Razorpay order.'
         );
         onSlotRefreshNeeded?.();
         setBusy(false);
@@ -392,7 +343,6 @@ export default function SecureCheckoutModal({
         return;
       }
 
-      // Server sandbox mode when RAZORPAY_KEY_SECRET is not set in environment
       setStep('sandbox_pay');
       setBusy(false);
       submittingRef.current = false;
@@ -480,12 +430,6 @@ export default function SecureCheckoutModal({
     onSuccess(fallbackBooking);
   };
 
-  const formatCountdown = (sec: number) => {
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return `${m}:${String(s).padStart(2, '0')}`;
-  };
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/70 backdrop-blur-xs sm:items-center sm:p-4"
@@ -493,8 +437,11 @@ export default function SecureCheckoutModal({
       aria-modal="true"
       aria-labelledby="checkout-modal-title"
     >
-      <div className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:rounded-2xl">
-        {/* Obsidian Checkout Header */}
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl focus:outline-none sm:rounded-2xl"
+      >
         <div className="bg-[#0e1526] px-4 py-4 text-white sm:px-6">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
@@ -525,70 +472,16 @@ export default function SecureCheckoutModal({
           </div>
         </div>
 
-        {/* Scrollable Body */}
         <div className="light-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
-          {/* Complete Booking Summary with Date & Individual Seat Prices */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:p-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                Booking Summary ({selectedSeats.length}{' '}
-                {selectedSeats.length === 1 ? 'seat' : 'seats'})
-              </span>
-              {activeOrder && (
-                <span className="inline-flex items-center gap-1 font-mono text-xs font-bold text-amber-700 tabular-nums">
-                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                  Hold {formatCountdown(remainingSeconds)}
-                </span>
-              )}
-            </div>
-
-            <div className="mt-2 grid grid-cols-1 gap-0.5 text-xs text-slate-700 sm:grid-cols-2">
-              <p className="truncate">
-                <span className="text-slate-500">Venue:</span>{' '}
-                <strong className="text-slate-900">{venueChoice.name}</strong>
-              </p>
-              <p className="truncate">
-                <span className="text-slate-500">Date &amp; Time:</span>{' '}
-                <strong className="text-slate-900">
-                  {event.dateLabel} · {showtime}
-                </strong>
-              </p>
-            </div>
-
-            <ul className="mt-2.5 divide-y divide-slate-200/80 text-xs">
-              {selectedSeats.map((seat) => (
-                <li key={seat.id} className="flex items-center justify-between py-1.5">
-                  <span className="text-slate-700">
-                    <strong className="font-mono text-slate-950">{seat.id}</strong> · {seat.section}
-                  </span>
-                  <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                    {formatINR(seat.price)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-
-            <div className="mt-2.5 space-y-1 border-t border-slate-200 pt-2.5 text-xs text-slate-600">
-              <div className="flex items-center justify-between">
-                <span>Seat Subtotal</span>
-                <span className="font-mono text-slate-900 tabular-nums">
-                  {formatINR((activeOrder?.serverPricing ?? pricing).subtotal)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Taxes &amp; Convenience Fee (10%)</span>
-                <span className="font-mono text-slate-900 tabular-nums">
-                  {formatINR((activeOrder?.serverPricing ?? pricing).bookingFee)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-950">
-                <span>Total Payable (Server Verified)</span>
-                <span className="font-mono text-lg text-rose-600 tabular-nums">
-                  {formatINR((activeOrder?.serverPricing ?? pricing).total)}
-                </span>
-              </div>
-            </div>
-          </div>
+          <CheckoutSummaryCard
+            event={event}
+            venueChoice={venueChoice}
+            showtime={showtime}
+            selectedSeats={selectedSeats}
+            displayPricing={displayPricing}
+            hasActiveOrder={Boolean(activeOrder)}
+            remainingSeconds={remainingSeconds}
+          />
 
           {errorMsg && (
             <div
@@ -601,215 +494,49 @@ export default function SecureCheckoutModal({
           )}
 
           {step === 'details' && (
-            <form id="customer-checkout-form" onSubmit={handleProceedToCheckout} noValidate className="mt-5 space-y-4">
-              <div>
-                <label
-                  htmlFor="checkout-fullname"
-                  className="flex items-center gap-1.5 text-xs font-semibold text-slate-800"
-                >
-                  <User className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-                  <span>Full Name *</span>
-                </label>
-                <input
-                  id="checkout-fullname"
-                  data-testid="fullname-input"
-                  type="text"
-                  autoComplete="name"
-                  required
-                  aria-invalid={Boolean(fieldErrors.fullName)}
-                  aria-describedby={fieldErrors.fullName ? 'error-fullname' : undefined}
-                  placeholder="e.g. Aarav Sharma"
-                  value={fullName}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setFullName(v);
-                    if (touched.fullName) runLiveValidation({ fullName: v, mobile: phone, email });
-                  }}
-                  onBlur={() => {
-                    setTouched((t) => ({ ...t, fullName: true }));
-                    runLiveValidation();
-                  }}
-                  disabled={busy}
-                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base font-medium text-slate-950 placeholder:text-slate-400 focus:border-slate-950 focus:outline-none sm:text-sm"
-                />
-                {fieldErrors.fullName && (
-                  <p id="error-fullname" data-testid="error-fullname" className="mt-1 text-xs font-medium text-rose-700">
-                    {fieldErrors.fullName}
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="checkout-phone"
-                  className="flex items-center gap-1.5 text-xs font-semibold text-slate-800"
-                >
-                  <Phone className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-                  <span>Indian Mobile Number *</span>
-                </label>
-                <input
-                  id="checkout-phone"
-                  data-testid="phone-input"
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  required
-                  aria-invalid={Boolean(fieldErrors.mobile)}
-                  aria-describedby={fieldErrors.mobile ? 'error-phone' : undefined}
-                  placeholder="e.g. 9876543210 or +91 9876543210"
-                  value={phone}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setPhone(v);
-                    if (touched.mobile) runLiveValidation({ fullName, mobile: v, email });
-                  }}
-                  onBlur={() => {
-                    setTouched((t) => ({ ...t, mobile: true }));
-                    runLiveValidation();
-                  }}
-                  disabled={busy}
-                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base font-medium text-slate-950 placeholder:text-slate-400 focus:border-slate-950 focus:outline-none sm:text-sm"
-                />
-                {fieldErrors.mobile && (
-                  <p id="error-phone" data-testid="error-phone" className="mt-1 text-xs font-medium text-rose-700">
-                    {fieldErrors.mobile}
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="checkout-email"
-                  className="flex items-center gap-1.5 text-xs font-semibold text-slate-800"
-                >
-                  <Mail className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-                  <span>Email Address (for Digital Ticket) *</span>
-                </label>
-                <input
-                  id="checkout-email"
-                  data-testid="email-input"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  aria-invalid={Boolean(fieldErrors.email)}
-                  aria-describedby={fieldErrors.email ? 'error-email' : undefined}
-                  placeholder="e.g. aarav@example.com"
-                  value={email}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setEmail(v);
-                    if (touched.email) runLiveValidation({ fullName, mobile: phone, email: v });
-                  }}
-                  onBlur={() => {
-                    setTouched((t) => ({ ...t, email: true }));
-                    runLiveValidation();
-                  }}
-                  disabled={busy}
-                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base font-medium text-slate-950 placeholder:text-slate-400 focus:border-slate-950 focus:outline-none sm:text-sm"
-                />
-                {fieldErrors.email && (
-                  <p id="error-email" data-testid="error-email" className="mt-1 text-xs font-medium text-rose-700">
-                    {fieldErrors.email}
-                  </p>
-                )}
-              </div>
-
-              <div className="rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs text-sky-900">
-                <p className="flex items-center gap-1.5 font-semibold">
-                  <ShieldCheck className="h-4 w-4 text-sky-700 shrink-0" aria-hidden="true" />
-                  <span>Razorpay TEST MODE Checkout</span>
-                </p>
-                <p className="mt-1 text-[11px] text-sky-800">
-                  Seats are locked atomically on the server and total fare is calculated strictly on the backend before opening Razorpay Checkout. No live money is debited.
-                </p>
-              </div>
-            </form>
+            <CheckoutDetailsForm
+              fullName={fullName}
+              phone={phone}
+              email={email}
+              fieldErrors={fieldErrors}
+              busy={busy}
+              onChangeFullName={(v) => {
+                setFullName(v);
+                if (touched.fullName) runLiveValidation({ fullName: v, mobile: phone, email });
+              }}
+              onChangePhone={(v) => {
+                setPhone(v);
+                if (touched.mobile) runLiveValidation({ fullName, mobile: v, email });
+              }}
+              onChangeEmail={(v) => {
+                setEmail(v);
+                if (touched.email) runLiveValidation({ fullName, mobile: phone, email: v });
+              }}
+              onBlurField={(field) => {
+                setTouched((t) => ({ ...t, [field]: true }));
+                runLiveValidation();
+              }}
+              onSubmit={handleProceedToCheckout}
+            />
           )}
 
           {step === 'sandbox_pay' && activeOrder && (
-            <div data-testid="razorpay-sandbox-panel" className="mt-5 space-y-4">
-              <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
-                <div className="flex items-start gap-2.5">
-                  <Lock className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
-                  <div>
-                    <p className="font-bold">Razorpay TEST MODE · Server Sandbox Order</p>
-                    <p className="mt-1 text-amber-900">
-                      Order <span className="font-mono font-semibold">{activeOrder.orderId}</span>{' '}
-                      for <strong>{formatINR(activeOrder.serverPricing.total)}</strong> is locked for{' '}
-                      <span className="font-mono font-bold">{formatCountdown(remainingSeconds)}</span>.
-                    </p>
-                    <p className="mt-1.5 text-[11px] text-amber-800">
-                      Live Razorpay Test Key ID: <span className="font-mono">{activeOrder.keyId}</span>. Add <span className="font-mono">RAZORPAY_KEY_SECRET</span> in environment variables to open Razorpay&apos;s hosted Test Checkout popup.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-2.5">
-                <button
-                  type="button"
-                  data-testid="sandbox-pay-success-btn"
-                  disabled={busy}
-                  onClick={handleSandboxSuccess}
-                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-600 disabled:bg-slate-300 cursor-pointer"
-                >
-                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  <span>
-                    {busy
-                      ? 'Verifying Signature...'
-                      : `Complete Test Payment (${formatINR(activeOrder.serverPricing.total)})`}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="sandbox-pay-fail-btn"
-                  disabled={busy}
-                  onClick={() => handleSandboxFailure(false)}
-                  className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-bold text-rose-800 hover:bg-rose-100 cursor-pointer"
-                >
-                  <XCircle className="h-4 w-4" aria-hidden="true" />
-                  <span>Simulate Payment Failure (Verify Seat Release)</span>
-                </button>
-              </div>
-            </div>
+            <SandboxPayPanel
+              orderId={activeOrder.orderId}
+              keyId={activeOrder.keyId}
+              serverPricing={activeOrder.serverPricing}
+              remainingSeconds={remainingSeconds}
+              busy={busy}
+              onSuccess={handleSandboxSuccess}
+              onFail={() => void handleSandboxFailure(false)}
+            />
           )}
 
-          {step === 'failed' && (
-            <div data-testid="checkout-failed-panel" className="mt-5 space-y-4">
-              <div className="rounded-xl border border-rose-300 bg-rose-50 p-4 text-xs text-rose-900">
-                <div className="flex items-start gap-2.5">
-                  <XCircle className="h-5 w-5 text-rose-600 shrink-0" aria-hidden="true" />
-                  <div>
-                    <p className="text-sm font-bold text-rose-950">Payment Failed or Cancelled</p>
-                    <p className="mt-1 leading-relaxed">
-                      {failureReason ||
-                        'Your payment was not verified. No ticket was issued and seats were released.'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
+          {step === 'failed' && <CheckoutFailedPanel failureReason={failureReason} />}
 
-          {step === 'offline_demo' && (
-            <div data-testid="checkout-offline-demo-panel" className="mt-5 space-y-3">
-              <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
-                <div className="flex items-start gap-2.5">
-                  <AlertTriangle className="h-5 w-5 text-amber-700 shrink-0" aria-hidden="true" />
-                  <div>
-                    <p className="text-sm font-bold">Payment Server Unreachable</p>
-                    <p className="mt-1 leading-relaxed">
-                      Cannot verify Razorpay payments while the backend API is offline. You may issue a local preview pass explicitly labeled <strong>DEMO (UNVERIFIED)</strong> — it will not represent a verified payment.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
+          {step === 'offline_demo' && <CheckoutOfflineDemoPanel />}
         </div>
 
-        {/* Sticky Footer */}
         <div className="flex gap-2 border-t border-slate-200 bg-slate-50 px-4 pt-3.5 pb-safe sm:gap-2.5 sm:px-6 sm:pb-4">
           {step === 'details' && (
             <>
@@ -841,7 +568,7 @@ export default function SecureCheckoutModal({
             <button
               type="button"
               disabled={busy}
-              onClick={() => handleSandboxFailure(true)}
+              onClick={() => void handleSandboxFailure(true)}
               className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
             >
               Cancel Payment &amp; Release Seats
