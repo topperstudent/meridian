@@ -4,7 +4,7 @@
  */
 
 import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { CustomerSession } from './components/CustomerAuthModal';
 import EventCatalog from './components/EventCatalog';
 import type { PartnerSession } from './components/PartnerStudio';
@@ -175,7 +175,7 @@ export default function App() {
     void refreshCatalog();
   }, [refreshCatalog]);
 
-  const eventsRef = { current: events };
+  const eventsRef = useRef(events);
   eventsRef.current = events;
 
   const mergeBookings = useCallback((incoming: ConfirmedBooking[]) => {

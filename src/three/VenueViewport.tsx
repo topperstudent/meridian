@@ -803,10 +803,12 @@ export default function VenueViewport({
   }, [cameraCommand]);
 
   return (
-    <div className="relative w-full h-full">
+    <div className="relative w-full h-full select-none">
       <div
         ref={mountRef}
         data-testid="arena-viewport"
+        role="region"
+        aria-label={`Interactive 3D venue seat map for ${event.title}. Switch to 2D Map for keyboard seat selection.`}
         className="w-full h-full"
       />
       <div

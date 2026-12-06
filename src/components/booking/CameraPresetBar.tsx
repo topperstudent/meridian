@@ -69,6 +69,7 @@ export default function CameraPresetBar({
         <button
           type="button"
           data-preset="overview"
+          aria-pressed={activePreset === 'overview'}
           onClick={() => onPreset('overview')}
           className={`inline-flex items-center rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
             activePreset === 'overview'
@@ -82,6 +83,7 @@ export default function CameraPresetBar({
         <button
           type="button"
           data-preset="front"
+          aria-pressed={activePreset === 'front'}
           onClick={() => onPreset('front')}
           className={`inline-flex items-center rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
             activePreset === 'front'

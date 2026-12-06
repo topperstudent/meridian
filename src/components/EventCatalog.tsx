@@ -177,27 +177,6 @@ export default function EventCatalog({
   );
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
-  const matchesSearch = (ev: EventItem): boolean => {
-    if (!normalizedSearch) return true;
-    const sportText =
-      ev.category === 'Football' || ev.category === 'Basketball' ? 'sports' : '';
-    if (
-      ev.title.toLowerCase().includes(normalizedSearch) ||
-      ev.subtitle.toLowerCase().includes(normalizedSearch) ||
-      ev.category.toLowerCase().includes(normalizedSearch) ||
-      sportText.includes(normalizedSearch) ||
-      ev.city.toLowerCase().includes(normalizedSearch) ||
-      ev.metaLine.toLowerCase().includes(normalizedSearch)
-    ) {
-      return true;
-    }
-    return ev.venues.some(
-      (v) =>
-        v.name.toLowerCase().includes(normalizedSearch) ||
-        v.areaTag.toLowerCase().includes(normalizedSearch) ||
-        v.hallOrGround.toLowerCase().includes(normalizedSearch)
-    );
-  };
 
   const featuredEvent = events.find((e) => e.featured) ?? orderedEvents[0];
   const featuredNearest = featuredEvent
@@ -211,6 +190,28 @@ export default function EventCatalog({
     Boolean(featuredEvent);
 
   const gridEvents = useMemo(() => {
+    const matchesSearch = (ev: EventItem): boolean => {
+      if (!normalizedSearch) return true;
+      const sportText =
+        ev.category === 'Football' || ev.category === 'Basketball' ? 'sports' : '';
+      if (
+        ev.title.toLowerCase().includes(normalizedSearch) ||
+        ev.subtitle.toLowerCase().includes(normalizedSearch) ||
+        ev.category.toLowerCase().includes(normalizedSearch) ||
+        sportText.includes(normalizedSearch) ||
+        ev.city.toLowerCase().includes(normalizedSearch) ||
+        ev.metaLine.toLowerCase().includes(normalizedSearch)
+      ) {
+        return true;
+      }
+      return ev.venues.some(
+        (v) =>
+          v.name.toLowerCase().includes(normalizedSearch) ||
+          v.areaTag.toLowerCase().includes(normalizedSearch) ||
+          v.hallOrGround.toLowerCase().includes(normalizedSearch)
+      );
+    };
+
     const byCat =
       activeCategory === 'All'
         ? showFeaturedHero && featuredEvent

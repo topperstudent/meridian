@@ -359,7 +359,7 @@ export default function VenueBookingView({
   };
 
   return (
-    <div className="fixed inset-0 z-10 h-[100dvh] w-full overflow-hidden bg-[#070a12] select-none">
+    <div className="fixed inset-0 z-10 h-[100dvh] w-full overflow-hidden bg-[#070a12]">
       {viewMode === '3d' && !webglError ? (
         <VenueViewport
           event={event}
@@ -598,6 +598,7 @@ export default function VenueBookingView({
             <div className="flex items-center justify-between gap-1">
               <button
                 type="button"
+                aria-pressed={activePreset === 'overview'}
                 onClick={() => handleCameraPreset('overview')}
                 className={`min-h-[38px] flex-1 rounded-xl px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
                   activePreset === 'overview' ? 'bg-sky-600 text-white' : 'text-slate-200'
@@ -607,6 +608,7 @@ export default function VenueBookingView({
               </button>
               <button
                 type="button"
+                aria-pressed={activePreset === 'front'}
                 onClick={() => handleCameraPreset('front')}
                 className={`min-h-[38px] flex-1 rounded-xl px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
                   activePreset === 'front' ? 'bg-sky-600 text-white' : 'text-slate-200'
@@ -696,6 +698,7 @@ export default function VenueBookingView({
                   <button
                     key={st}
                     type="button"
+                    aria-pressed={st === showtime}
                     onClick={() => handleSwitchShowtime(st)}
                     className={`min-h-[36px] rounded-lg px-3 py-1 font-mono text-xs font-semibold whitespace-nowrap ${
                       st === showtime ? 'bg-slate-950 text-white' : 'bg-slate-100 text-slate-800'

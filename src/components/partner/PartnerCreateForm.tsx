@@ -246,10 +246,11 @@ export default function PartnerCreateForm({
         Publish a brand-new show or add your screen to an existing release.
       </p>
 
-      <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
+      <div role="group" aria-label="Listing mode" className="mt-4 grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
         <button
           type="button"
           onClick={() => setMode('new_event')}
+          aria-pressed={mode === 'new_event'}
           className={`min-h-[36px] rounded-lg px-2 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
             mode === 'new_event' ? 'bg-slate-950 text-white' : 'text-slate-700 hover:text-slate-950'
           }`}
@@ -259,6 +260,7 @@ export default function PartnerCreateForm({
         <button
           type="button"
           onClick={() => setMode('add_venue')}
+          aria-pressed={mode === 'add_venue'}
           className={`min-h-[36px] rounded-lg px-2 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
             mode === 'add_venue' ? 'bg-slate-950 text-white' : 'text-slate-700 hover:text-slate-950'
           }`}
@@ -271,12 +273,13 @@ export default function PartnerCreateForm({
         {mode === 'new_event' ? (
           <>
             <div>
-              <span className="block text-xs font-semibold text-slate-800">Category</span>
-              <div className="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              <span id="listing-category-label" className="block text-xs font-semibold text-slate-800">Category</span>
+              <div role="group" aria-labelledby="listing-category-label" className="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                 {(['Movies', 'Football', 'Basketball', 'Shows'] as const).map((cat) => (
                   <button
                     key={cat}
                     type="button"
+                    aria-pressed={category === cat}
                     onClick={() => handleCategoryChange(cat)}
                     className={`inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl border px-2 text-xs font-semibold transition-colors cursor-pointer ${
                       category === cat
@@ -471,8 +474,8 @@ export default function PartnerCreateForm({
           </div>
 
           <div>
-            <span className="block text-xs font-semibold text-slate-800">3D Hall Vibe</span>
-            <div className="mt-1 grid grid-cols-3 gap-1">
+            <span id="listing-vibe-label" className="block text-xs font-semibold text-slate-800">3D Hall Vibe</span>
+            <div role="group" aria-labelledby="listing-vibe-label" className="mt-1 grid grid-cols-3 gap-1">
               {(
                 [
                   { id: 'crimson', label: 'Crimson' },
@@ -483,6 +486,7 @@ export default function PartnerCreateForm({
                 <button
                   key={vb.id}
                   type="button"
+                  aria-pressed={vibe === vb.id}
                   onClick={() => setVibe(vb.id)}
                   className={`min-h-[42px] rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer ${
                     vibe === vb.id

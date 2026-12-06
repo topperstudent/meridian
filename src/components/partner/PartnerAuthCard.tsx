@@ -253,9 +253,11 @@ export default function PartnerAuthCard({
   return (
     <div className="mx-auto max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-lg">
       <div className="border-b border-slate-200 bg-slate-50 px-3 py-3 sm:px-6 sm:py-4">
-        <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-200/70 p-1 sm:gap-1.5">
+        <div role="tablist" aria-label="Organizer sign in mode" className="grid grid-cols-3 gap-1 rounded-xl bg-slate-200/70 p-1 sm:gap-1.5">
           <button
             type="button"
+            role="tab"
+            aria-selected={authTab === 'login'}
             data-testid="tab-partner-login"
             onClick={() => switchTab('login')}
             className={`min-h-[40px] rounded-lg px-1.5 py-1.5 text-[11px] font-bold leading-tight transition-colors cursor-pointer sm:px-2 sm:text-xs ${
@@ -268,6 +270,8 @@ export default function PartnerAuthCard({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={authTab === 'register'}
             data-testid="tab-partner-register"
             onClick={() => switchTab('register')}
             className={`min-h-[40px] rounded-lg px-1.5 py-1.5 text-[11px] font-bold leading-tight transition-colors cursor-pointer sm:px-2 sm:text-xs ${
@@ -280,6 +284,8 @@ export default function PartnerAuthCard({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={authTab === 'admin'}
             data-testid="tab-admin-auth"
             onClick={() => switchTab('admin')}
             className={`min-h-[40px] rounded-lg px-1.5 py-1.5 text-[11px] font-bold leading-tight transition-colors cursor-pointer sm:px-2 sm:text-xs ${

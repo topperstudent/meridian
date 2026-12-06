@@ -178,10 +178,14 @@ export default function PartnerInventoryList({
                 {isEditing && (
                   <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
                     <div>
-                      <label className="block text-[10px] font-semibold text-slate-700">
+                      <label
+                        htmlFor={`edit-front-${item.venueId}`}
+                        className="block text-[10px] font-semibold text-slate-700"
+                      >
                         Front (₹)
                       </label>
                       <input
+                        id={`edit-front-${item.venueId}`}
                         type="number"
                         min={100}
                         max={25000}
@@ -191,10 +195,14 @@ export default function PartnerInventoryList({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-semibold text-slate-700">
+                      <label
+                        htmlFor={`edit-mid-${item.venueId}`}
+                        className="block text-[10px] font-semibold text-slate-700"
+                      >
                         Mid (₹)
                       </label>
                       <input
+                        id={`edit-mid-${item.venueId}`}
                         type="number"
                         min={100}
                         max={25000}
@@ -204,10 +212,14 @@ export default function PartnerInventoryList({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-semibold text-slate-700">
+                      <label
+                        htmlFor={`edit-vip-${item.venueId}`}
+                        className="block text-[10px] font-semibold text-slate-700"
+                      >
                         VIP (₹)
                       </label>
                       <input
+                        id={`edit-vip-${item.venueId}`}
                         type="number"
                         min={100}
                         max={25000}
@@ -217,10 +229,14 @@ export default function PartnerInventoryList({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-semibold text-slate-700">
+                      <label
+                        htmlFor={`edit-seats-${item.venueId}`}
+                        className="block text-[10px] font-semibold text-slate-700"
+                      >
                         3D Seats
                       </label>
                       <input
+                        id={`edit-seats-${item.venueId}`}
                         type="number"
                         min={40}
                         max={400}
