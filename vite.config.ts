@@ -41,6 +41,20 @@ export default defineConfig(() => {
             if (moduleId.includes('node_modules/three')) {
               return 'three';
             }
+            if (
+              moduleId.includes('node_modules/firebase') ||
+              moduleId.includes('node_modules/@firebase')
+            ) {
+              return 'firebase';
+            }
+            if (
+              moduleId.includes('node_modules/react') ||
+              moduleId.includes('node_modules/react-dom') ||
+              moduleId.includes('node_modules/lucide-react') ||
+              moduleId.includes('node_modules/motion')
+            ) {
+              return 'vendor';
+            }
             return undefined;
           },
         },

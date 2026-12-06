@@ -37,8 +37,38 @@ const VenuePickerModal = lazy(() => import('./components/VenuePickerModal'));
 const MyBookingsModal = lazy(() => import('./components/MyBookingsModal'));
 const CustomerAuthModal = lazy(() => import('./components/CustomerAuthModal'));
 const MovieClipModal = lazy(() => import('./components/MovieClipModal'));
+const TicketVerifyView = lazy(() => import('./components/TicketVerifyView'));
 
 const AREA_STORAGE_KEY = 'meridian_area_id_v1';
+
+interface VerifyRouteState {
+  bookingId: string;
+  code: string;
+}
+
+function parseVerifyRouteFromLocation(): VerifyRouteState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const pathMatch = window.location.pathname.match(/^\/verify\/([A-Za-z0-9-]+)\/?$/);
+    if (pathMatch) {
+      return {
+        bookingId: decodeURIComponent(pathMatch[1]),
+        code: params.get('code') ?? '',
+      };
+    }
+    const queryBooking = params.get('verify');
+    if (queryBooking && queryBooking.trim().length > 0) {
+      return {
+        bookingId: queryBooking.trim(),
+        code: params.get('code') ?? '',
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 function readInitialAreaId(): string {
   try {
@@ -88,6 +118,15 @@ export default function App() {
   const [bookedBySlot, setBookedBySlot] = useState<Map<string, string[]>>(() => new Map());
   const [bookings, setBookings] = useState<ConfirmedBooking[]>([]);
   const [bookingsOpen, setBookingsOpen] = useState(false);
+  const [verifyRoute, setVerifyRoute] = useState<VerifyRouteState | null>(
+    parseVerifyRouteFromLocation
+  );
+
+  useEffect(() => {
+    const onPopState = () => setVerifyRoute(parseVerifyRouteFromLocation());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   // Customer mobile session (screen-based OTP, kept in JS memory)
   const [customerSession, setCustomerSession] = useState<CustomerSession | null>(null);
@@ -363,6 +402,25 @@ export default function App() {
   const activeSlotKey = activeSession
     ? `${activeSession.event.id}::${activeSession.venue.id}::${activeSession.showtime}`
     : '';
+
+  const handleExitVerifyView = useCallback(() => {
+    setVerifyRoute(null);
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      window.history.pushState(null, '', '/');
+    }
+  }, []);
+
+  if (verifyRoute) {
+    return (
+      <Suspense fallback={<ViewLoadingFallback />}>
+        <TicketVerifyView
+          initialBookingId={verifyRoute.bookingId}
+          initialCode={verifyRoute.code}
+          onBackToCatalog={handleExitVerifyView}
+        />
+      </Suspense>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#f4f6fb] text-slate-900">

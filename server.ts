@@ -11,12 +11,19 @@ import {
   SlidingWindowRateLimiter,
 } from './server/rateLimit.ts';
 import { BookingSecurityService, type RazorpayOrderFetcher } from './server/security.ts';
+import { createDurableStorageFromEnv, type DurableStorageAdapter } from './server/storage.ts';
+import {
+  prefersHtmlResponse,
+  renderTicketVerifyErrorHtml,
+  renderTicketVerifyHtml,
+} from './server/ticketHtml.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export interface CreateAppOptions {
   dataDir?: string;
+  storage?: DurableStorageAdapter;
   hmacSecret?: string;
   seatLockTtlMs?: number;
   maxOtpAttempts?: number;
@@ -77,12 +84,18 @@ function isAllowedOrigin(originHeader: string, hostHeader: string | undefined): 
 export function createMeridianApp(options: CreateAppOptions = {}) {
   const isProduction = process.env.NODE_ENV === 'production';
   const dataDir = options.dataDir ?? path.resolve(__dirname, '.data');
+  const storage =
+    options.storage ??
+    createDurableStorageFromEnv({
+      dataDir: options.dataDir === '' ? '' : dataDir,
+    });
   const app = express();
 
   const listingService = new PartnerListingService({
     hmacSecret: options.hmacSecret,
     getEnvAdminPasscode: options.getEnvAdminPasscode,
     persistPath: options.dataDir === '' ? undefined : path.join(dataDir, 'listings.json'),
+    storage,
   });
 
   const securityService = new BookingSecurityService({
@@ -93,11 +106,28 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
     nowFn: options.nowFn,
     getEvents: () => listingService.getAllEventsForValidation(),
     persistPath: options.dataDir === '' ? undefined : path.join(dataDir, 'bookings.json'),
+    storage,
     getRazorpayKeyId: options.getRazorpayKeyId,
     getRazorpayKeySecret: options.getRazorpayKeySecret,
     getRazorpayWebhookSecret: options.getRazorpayWebhookSecret,
     razorpayFetch: options.razorpayFetch,
   });
+
+  let hydrateInFlight: Promise<void> | null = null;
+  async function ensureHydrated(): Promise<void> {
+    if (!storage.isShared) return;
+    if (!hydrateInFlight) {
+      hydrateInFlight = Promise.all([
+        listingService.hydrateFromStorage(),
+        securityService.hydrateFromStorage(),
+      ])
+        .then(() => undefined)
+        .finally(() => {
+          hydrateInFlight = null;
+        });
+    }
+    await hydrateInFlight;
+  }
 
   app.disable('x-powered-by');
   if (process.env.VERCEL === '1' || process.env.TRUST_PROXY === 'true') {
@@ -147,11 +177,18 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
     next();
   });
 
+  // Hydrate shared remote state on cold serverless invocations before handling API routes
+  if (storage.isShared) {
+    app.use('/api', (_req: Request, _res: Response, next: NextFunction) => {
+      void ensureHydrated().then(() => next(), next);
+    });
+  }
+
   // Raw body webhook handler BEFORE JSON body parser so exact payload HMAC verifies
   app.post(
     '/api/payments/razorpay/webhook',
     express.raw({ type: 'application/json', limit: '64kb' }),
-    (req: Request, res: Response) => {
+    async (req: Request, res: Response) => {
       const sigHeader = req.headers['x-razorpay-signature'];
       const signature = typeof sigHeader === 'string' ? sigHeader : '';
       const rawBody = Buffer.isBuffer(req.body) ? req.body : JSON.stringify(req.body ?? {});
@@ -159,6 +196,9 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
       if (!result.ok) {
         res.status(result.status).json({ ok: false, error: result.error });
         return;
+      }
+      if (result.handled) {
+        await securityService.flushToStorage();
       }
       if (result.slotKey) {
         const [evId, venId, st] = result.slotKey.split('::');
@@ -246,7 +286,12 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
 
   // 1. Health & Public Catalog
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, service: 'meridian-booking-api' });
+    res.json({
+      ok: true,
+      service: 'meridian-booking-api',
+      persistence: storage.mode,
+      sharedPersistence: storage.isShared,
+    });
   });
 
   app.get('/api/catalog', (_req: Request, res: Response) => {
@@ -319,13 +364,14 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
     res.json({ ok: true, ...listingService.getAdminAuthStatus() });
   });
 
-  app.post('/api/admin/auth/claim', authRateLimit, (req: Request, res: Response) => {
+  app.post('/api/admin/auth/claim', authRateLimit, async (req: Request, res: Response) => {
     const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
     const result = listingService.claimFirstRunAdmin(passcode);
     if (!result.ok) {
       res.status(result.status).json({ ok: false, error: result.error });
       return;
     }
+    await listingService.flushToStorage();
     res.status(201).json({ ok: true, token: result.token, session: result.session });
   });
 
@@ -339,7 +385,7 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
     res.json({ ok: true, token: result.token, session: result.session });
   });
 
-  app.post('/api/partner/register', authRateLimit, (req: Request, res: Response) => {
+  app.post('/api/partner/register', authRateLimit, async (req: Request, res: Response) => {
     const result = listingService.registerPartner({
       organizationName:
         typeof req.body?.organizationName === 'string' ? req.body.organizationName : '',
@@ -350,6 +396,7 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
       res.status(result.status).json({ ok: false, error: result.error });
       return;
     }
+    await listingService.flushToStorage();
     res.status(201).json({ ok: true, token: result.token, session: result.session });
   });
 
@@ -385,25 +432,30 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
     res.json({ ok: true, listings, events: listingService.getPublicCatalog() });
   });
 
-  app.post('/api/partner/listings', requirePartnerAuth, (req: AuthedRequest, res: Response) => {
-    const session = req.partnerSession!;
-    const result = listingService.createListing(session, req.body);
-    if (!result.ok) {
-      res.status(result.status).json({ ok: false, error: result.error });
-      return;
+  app.post(
+    '/api/partner/listings',
+    requirePartnerAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const session = req.partnerSession!;
+      const result = listingService.createListing(session, req.body);
+      if (!result.ok) {
+        res.status(result.status).json({ ok: false, error: result.error });
+        return;
+      }
+      await listingService.flushToStorage();
+      res.status(201).json({
+        ok: true,
+        listing: result.listing,
+        eventId: result.eventId,
+        events: listingService.getPublicCatalog(),
+      });
     }
-    res.status(201).json({
-      ok: true,
-      listing: result.listing,
-      eventId: result.eventId,
-      events: listingService.getPublicCatalog(),
-    });
-  });
+  );
 
   app.patch(
     '/api/partner/listings/:venueId',
     requirePartnerAuth,
-    (req: AuthedRequest, res: Response) => {
+    async (req: AuthedRequest, res: Response) => {
       const session = req.partnerSession!;
       const result = listingService.updateListing(
         session,
@@ -414,6 +466,7 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
         res.status(result.status).json({ ok: false, error: result.error });
         return;
       }
+      await listingService.flushToStorage();
       res.json({
         ok: true,
         listing: result.listing,
@@ -425,7 +478,7 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
   app.delete(
     '/api/partner/listings/:venueId',
     requirePartnerAuth,
-    (req: AuthedRequest, res: Response) => {
+    async (req: AuthedRequest, res: Response) => {
       const session = req.partnerSession!;
       const result = listingService.deleteListing(
         session,
@@ -435,6 +488,7 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
         res.status(result.status).json({ ok: false, error: result.error });
         return;
       }
+      await listingService.flushToStorage();
       res.json({ ok: true, events: listingService.getPublicCatalog() });
     }
   );
@@ -497,13 +551,14 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
     '/api/bookings/:bookingId/cancel',
     bookingRateLimit,
     requireCustomerAuth,
-    (req: CustomerAuthedRequest, res: Response) => {
+    async (req: CustomerAuthedRequest, res: Response) => {
       const bookingId = String(req.params.bookingId || '');
       const result = securityService.cancelBooking(bookingId, req.customerSession!.phoneHash);
       if (!result.ok) {
         res.status(result.status).json({ ok: false, error: result.error });
         return;
       }
+      await securityService.flushToStorage();
       if (result.slotKey) {
         const [evId, venId, st] = result.slotKey.split('::');
         if (evId && venId && st) broadcastSlotBookedSeats(evId, venId, st);
@@ -517,7 +572,7 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
     res.json({ ok: true, ...securityService.getPublicPaymentConfig() });
   });
 
-  app.post('/api/bookings/lock', bookingRateLimit, (req: Request, res: Response) => {
+  app.post('/api/bookings/lock', bookingRateLimit, async (req: Request, res: Response) => {
     if (!isPlainObject(req.body)) {
       res.status(400).json({ ok: false, error: 'Invalid request payload.' });
       return;
@@ -532,24 +587,45 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
       phone: typeof body.phone === 'string' ? body.phone : '',
       email: typeof body.email === 'string' ? body.email : '',
     });
-    if (!result.ok) {
+    if (!result.ok || !result.lockId || !result.slotKey || !result.seatIds) {
       res.status(result.status).json({ ok: false, error: result.error });
       return;
     }
-    if (result.slotKey) {
-      const [evId, venId, st] = result.slotKey.split('::');
-      if (evId && venId && st) broadcastSlotBookedSeats(evId, venId, st);
+    const distLock = await securityService.acquireDistributedSeatLocks(
+      result.slotKey,
+      result.seatIds,
+      result.lockId
+    );
+    if (!distLock.acquired) {
+      securityService.releaseSeatLock(result.lockId);
+      res.status(409).json({
+        ok: false,
+        error: `Seat ${distLock.conflictSeatId ?? ''} is already locked in another session. Please choose another seat.`.trim(),
+      });
+      return;
     }
+    await securityService.flushToStorage();
+    const [evId, venId, st] = result.slotKey.split('::');
+    if (evId && venId && st) broadcastSlotBookedSeats(evId, venId, st);
     res.status(201).json(result);
   });
 
-  app.post('/api/bookings/release', bookingRateLimit, (req: Request, res: Response) => {
+  app.post('/api/bookings/release', bookingRateLimit, async (req: Request, res: Response) => {
     if (!isPlainObject(req.body)) {
       res.status(400).json({ ok: false, error: 'Invalid request payload.' });
       return;
     }
     const lockId = typeof req.body.lockId === 'string' ? req.body.lockId : '';
+    const existingLock = securityService.getLockSnapshot(lockId);
     const result = securityService.releaseSeatLock(lockId);
+    if (existingLock && result.released) {
+      await securityService.releaseDistributedSeatLocks(
+        existingLock.slotKey,
+        existingLock.seatIds,
+        existingLock.lockId
+      );
+      await securityService.flushToStorage();
+    }
     if (result.slotKey) {
       const [evId, venId, st] = result.slotKey.split('::');
       if (evId && venId && st) broadcastSlotBookedSeats(evId, venId, st);
@@ -563,8 +639,9 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
       return;
     }
     const body = req.body;
+    const hadExistingLockId = typeof body.lockId === 'string' && body.lockId.trim().length > 0;
     const result = await securityService.createRazorpayOrder({
-      lockId: typeof body.lockId === 'string' ? body.lockId : undefined,
+      lockId: hadExistingLockId ? String(body.lockId) : undefined,
       eventId: typeof body.eventId === 'string' ? body.eventId : '',
       venueId: typeof body.venueId === 'string' ? body.venueId : '',
       showtime: typeof body.showtime === 'string' ? body.showtime : '',
@@ -573,10 +650,29 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
       phone: typeof body.phone === 'string' ? body.phone : '',
       email: typeof body.email === 'string' ? body.email : '',
     });
-    if (!result.ok) {
+    if (!result.ok || !result.lockId) {
       res.status(result.status).json({ ok: false, error: result.error });
       return;
     }
+    if (!hadExistingLockId && result.slotKey) {
+      const lockRec = securityService.getLockSnapshot(result.lockId);
+      if (lockRec) {
+        const distLock = await securityService.acquireDistributedSeatLocks(
+          result.slotKey,
+          lockRec.seatIds,
+          result.lockId
+        );
+        if (!distLock.acquired) {
+          securityService.releaseSeatLock(result.lockId);
+          res.status(409).json({
+            ok: false,
+            error: `Seat ${distLock.conflictSeatId ?? ''} is already reserved in another checkout.`,
+          });
+          return;
+        }
+      }
+    }
+    await securityService.flushToStorage();
     if (result.slotKey) {
       const [evId, venId, st] = result.slotKey.split('::');
       if (evId && venId && st) broadcastSlotBookedSeats(evId, venId, st);
@@ -599,7 +695,7 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
     res.json(result);
   });
 
-  app.post('/api/payments/razorpay/verify', bookingRateLimit, (req: Request, res: Response) => {
+  app.post('/api/payments/razorpay/verify', bookingRateLimit, async (req: Request, res: Response) => {
     if (!isPlainObject(req.body)) {
       res.status(400).json({ ok: false, error: 'Invalid payment verification payload.' });
       return;
@@ -624,6 +720,7 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
       res.status(result.status).json({ ok: false, error: result.error });
       return;
     }
+    await securityService.flushToStorage();
     if (result.slotKey) {
       const [evId, venId, st] = result.slotKey.split('::');
       if (evId && venId && st) broadcastSlotBookedSeats(evId, venId, st);
@@ -654,11 +751,24 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
   app.get('/api/bookings/verify/:bookingId', qrRateLimit, (req: Request, res: Response) => {
     const code = typeof req.query.code === 'string' ? req.query.code : undefined;
     const result = securityService.verifyTicketQr(String(req.params.bookingId || ''), code);
+    const wantsHtml = prefersHtmlResponse(req.headers.accept);
     if (!result.ok || !result.booking) {
-      res.status(result.status).json({ ok: false, error: result.error ?? 'Ticket pass not found.' });
+      const errMsg = result.error ?? 'Ticket pass not found.';
+      if (wantsHtml) {
+        res.status(result.status).type('html').send(renderTicketVerifyErrorHtml(result.status, errMsg));
+        return;
+      }
+      res.status(result.status).json({ ok: false, error: errMsg });
       return;
     }
     const b = result.booking;
+    if (wantsHtml) {
+      res
+        .status(200)
+        .type('html')
+        .send(renderTicketVerifyHtml(b, Boolean(result.validForEntry), code));
+      return;
+    }
     res.json({
       ok: true,
       verified: Boolean(result.validForEntry),
@@ -677,13 +787,14 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
     });
   });
 
-  app.post('/api/bookings/redeem/:bookingId', qrRateLimit, (req: Request, res: Response) => {
+  app.post('/api/bookings/redeem/:bookingId', qrRateLimit, async (req: Request, res: Response) => {
     const code = isPlainObject(req.body) && typeof req.body.code === 'string' ? req.body.code : '';
     const result = securityService.redeemTicket(String(req.params.bookingId || ''), code);
     if (!result.ok || !result.booking) {
       res.status(result.status).json({ ok: false, error: result.error });
       return;
     }
+    await securityService.flushToStorage();
     res.json({
       ok: true,
       redeemed: true,

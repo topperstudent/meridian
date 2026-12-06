@@ -190,7 +190,7 @@ export default function TicketPassModal({
       typeof window !== 'undefined' && window.location?.origin
         ? window.location.origin
         : 'https://meridian.tickets';
-    return `${origin}/api/bookings/verify/${booking.bookingId}?code=${encodeURIComponent(code)}`;
+    return `${origin}/verify/${encodeURIComponent(booking.bookingId)}?code=${encodeURIComponent(code)}`;
   }, [booking.bookingId, booking.qrVerificationToken, booking.passSignature]);
 
   useEffect(() => {
@@ -455,9 +455,19 @@ export default function TicketPassModal({
             </div>
           </div>
 
-          <p className="mt-3 text-[11px] text-slate-500">
-            QR encodes only opaque ticket ID &amp; verification signature (no customer phone or email).
-          </p>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+            <span>
+              QR encodes only opaque ticket ID &amp; verification signature (no customer phone or email).
+            </span>
+            <a
+              href={`/verify/${encodeURIComponent(booking.bookingId)}?code=${encodeURIComponent(
+                booking.qrVerificationToken ?? booking.passSignature ?? 'DEMO'
+              )}`}
+              className="no-print font-semibold text-sky-700 underline underline-offset-2 hover:text-sky-900"
+            >
+              Open Gate Pass View
+            </a>
+          </div>
 
           {/* Gate Scan Verification & Cancellation Controls */}
           {(canRedeemOnServer || canCancel) && (

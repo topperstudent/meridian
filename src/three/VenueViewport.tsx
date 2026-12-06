@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -74,6 +74,9 @@ export default function VenueViewport({
   onWebGLErrorRef.current = onWebGLError;
 
   const isSeatedViewRef = useRef(false);
+  const [kbAnnouncement, setKbAnnouncement] = useState('');
+  const [kbFocusedSeatId, setKbFocusedSeatId] = useState<string | null>(null);
+  const [kbHintVisible, setKbHintVisible] = useState(false);
 
   const runtimeRef = useRef<{
     scene: THREE.Scene;
@@ -802,15 +805,235 @@ export default function VenueViewport({
     }
   }, [cameraCommand]);
 
+  const focusSeatByStep = useCallback((direction: 1 | -1) => {
+    const rt = runtimeRef.current;
+    if (!rt || !rt.venue) return;
+    const selectable = latestSeatsRef.current.filter((s) => s.status !== 'booked');
+    if (selectable.length === 0) {
+      setKbAnnouncement('No available seats left in this showtime.');
+      return;
+    }
+
+    const currentIdx = kbFocusedSeatId
+      ? selectable.findIndex((s) => s.id === kbFocusedSeatId)
+      : -1;
+    const nextIdx =
+      currentIdx === -1
+        ? direction === 1
+          ? 0
+          : selectable.length - 1
+        : (currentIdx + direction + selectable.length) % selectable.length;
+
+    const targetSeat = selectable[nextIdx];
+    const targetMesh = rt.venue.seatsById.get(targetSeat.id);
+    if (!targetMesh) return;
+
+    if (rt.hoveredMesh && rt.hoveredMesh !== targetMesh) {
+      applySeatMeshState(rt.hoveredMesh, false);
+    }
+    rt.hoveredMesh = targetMesh;
+    applySeatMeshState(targetMesh, true);
+    setKbFocusedSeatId(targetSeat.id);
+
+    // Position tooltip over projected 3D seat coordinate
+    const tip = tooltipRef.current;
+    if (tip && tooltipIdRef.current && tooltipPriceRef.current && tooltipSectionRef.current && tooltipStatusRef.current) {
+      tooltipIdRef.current.textContent = targetSeat.id;
+      tooltipPriceRef.current.textContent = formatINR(targetSeat.price);
+      tooltipSectionRef.current.textContent = targetSeat.section;
+      tooltipStatusRef.current.textContent =
+        targetSeat.status === 'selected' ? 'Selected' : 'Available';
+      tooltipStatusRef.current.className =
+        targetSeat.status === 'selected'
+          ? 'text-amber-600 font-bold'
+          : 'text-sky-600 font-semibold';
+
+      const rect = rt.renderer.domElement.getBoundingClientRect();
+      const projected = new THREE.Vector3(targetSeat.x, targetSeat.baseY + 0.65, targetSeat.z).project(
+        rt.camera
+      );
+      const px = THREE.MathUtils.clamp(
+        rect.left + ((projected.x + 1) / 2) * rect.width - 88,
+        16,
+        Math.max(16, window.innerWidth - 210)
+      );
+      const py = THREE.MathUtils.clamp(
+        rect.top + ((-projected.y + 1) / 2) * rect.height - 74,
+        16,
+        Math.max(16, window.innerHeight - 90)
+      );
+      tip.style.transform = `translate3d(${Math.round(px)}px, ${Math.round(py)}px, 0)`;
+      tip.style.opacity = '1';
+      tip.setAttribute('aria-hidden', 'false');
+    }
+
+    rt.requestRender();
+    setKbAnnouncement(
+      `Focused seat ${targetSeat.id}, ${targetSeat.section}, ${formatINR(targetSeat.price)}, ${
+        targetSeat.status === 'selected' ? 'Selected' : 'Available'
+      }. Press Enter to ${targetSeat.status === 'selected' ? 'remove' : 'select'}.`
+    );
+  }, [kbFocusedSeatId]);
+
+  const handleCanvasKeyDown = useCallback(
+    (e: ReactKeyboardEvent<HTMLDivElement>) => {
+      const rt = runtimeRef.current;
+      if (!rt || !rt.venue) return;
+      setKbHintVisible(true);
+
+      const key = e.key;
+      if (key === ']' || key === 'n' || key === 'N') {
+        e.preventDefault();
+        focusSeatByStep(1);
+        return;
+      }
+      if (key === '[' || key === 'p' || key === 'P') {
+        e.preventDefault();
+        focusSeatByStep(-1);
+        return;
+      }
+
+      if (key === 'Enter' || key === ' ') {
+        const seat =
+          (kbFocusedSeatId
+            ? latestSeatsRef.current.find((s) => s.id === kbFocusedSeatId)
+            : undefined) ?? (rt.hoveredMesh?.userData.seat as SeatData | undefined);
+        if (seat && seat.status !== 'booked') {
+          e.preventDefault();
+          const willSelect = seat.status !== 'selected';
+          onToggleSeatRef.current(seat.id);
+          setKbAnnouncement(
+            `${willSelect ? 'Selected' : 'Removed'} seat ${seat.id}, ${seat.section}, ${formatINR(
+              seat.price
+            )}.`
+          );
+        }
+        return;
+      }
+
+      if (key === 'v' || key === 'V') {
+        const fallbackSeat =
+          (kbFocusedSeatId
+            ? latestSeatsRef.current.find((s) => s.id === kbFocusedSeatId)
+            : undefined) ?? latestSeatsRef.current.find((s) => s.status === 'selected');
+        if (fallbackSeat) {
+          e.preventDefault();
+          const lookVec = new THREE.Vector3(
+            fallbackSeat.lookAt[0],
+            fallbackSeat.lookAt[1],
+            fallbackSeat.lookAt[2]
+          );
+          const seatPos = new THREE.Vector3(fallbackSeat.x, fallbackSeat.baseY, fallbackSeat.z);
+          const forwardDir = lookVec.clone().sub(seatPos).normalize();
+          const eyePos = seatPos.clone().addScaledVector(forwardDir, 0.36);
+          eyePos.y = fallbackSeat.baseY + 1.22;
+
+          isSeatedViewRef.current = true;
+          rt.seatedAnchor.active = true;
+          rt.seatedAnchor.basePos.copy(eyePos);
+          rt.seatedAnchor.baseLook.copy(lookVec);
+          rt.seatedAnchor.enteredAt = performance.now();
+          rt.controls.enabled = false;
+          rt.flyTo(eyePos, lookVec);
+          setKbAnnouncement(
+            `Entered eye-level 3D view from seat ${fallbackSeat.id}. Press R to return to overview.`
+          );
+        }
+        return;
+      }
+
+      if (key === 'r' || key === 'R' || key === '0' || (key === 'Escape' && isSeatedViewRef.current)) {
+        e.preventDefault();
+        isSeatedViewRef.current = false;
+        rt.seatedAnchor.active = false;
+        rt.controls.enabled = true;
+        rt.flyTo(rt.venue.presets.overview.position, rt.venue.presets.overview.target);
+        setKbAnnouncement('Camera reset to full venue overview.');
+        return;
+      }
+
+      if (key === '+' || key === '=' || key === '-' || key === '_') {
+        if (isSeatedViewRef.current) return;
+        e.preventDefault();
+        const factor = key === '+' || key === '=' ? 0.84 : 1.18;
+        const offset = rt.camera.position.clone().sub(rt.controls.target);
+        const nextDist = THREE.MathUtils.clamp(
+          offset.length() * factor,
+          rt.controls.minDistance,
+          rt.controls.maxDistance
+        );
+        offset.setLength(nextDist);
+        rt.flyTo(rt.controls.target.clone().add(offset), rt.controls.target);
+        setKbAnnouncement(key === '+' || key === '=' ? 'Zoomed in.' : 'Zoomed out.');
+        return;
+      }
+
+      if (
+        key === 'ArrowLeft' ||
+        key === 'ArrowRight' ||
+        key === 'ArrowUp' ||
+        key === 'ArrowDown'
+      ) {
+        e.preventDefault();
+        if (isSeatedViewRef.current) {
+          if (key === 'ArrowLeft') rt.seatedAnchor.pointerX = Math.max(-1, rt.seatedAnchor.pointerX - 0.25);
+          if (key === 'ArrowRight') rt.seatedAnchor.pointerX = Math.min(1, rt.seatedAnchor.pointerX + 0.25);
+          if (key === 'ArrowUp') rt.seatedAnchor.pointerY = Math.min(1, rt.seatedAnchor.pointerY + 0.25);
+          if (key === 'ArrowDown') rt.seatedAnchor.pointerY = Math.max(-1, rt.seatedAnchor.pointerY - 0.25);
+          rt.requestRender();
+          return;
+        }
+
+        const offset = rt.camera.position.clone().sub(rt.controls.target);
+        const spherical = new THREE.Spherical().setFromVector3(offset);
+        if (key === 'ArrowLeft') spherical.theta += 0.16;
+        if (key === 'ArrowRight') spherical.theta -= 0.16;
+        if (key === 'ArrowUp') spherical.phi = Math.max(rt.controls.minPolarAngle, spherical.phi - 0.1);
+        if (key === 'ArrowDown') spherical.phi = Math.min(rt.controls.maxPolarAngle, spherical.phi + 0.1);
+        offset.setFromSpherical(spherical);
+        rt.flyTo(rt.controls.target.clone().add(offset), rt.controls.target);
+        onUserOrbitRef.current?.();
+      }
+    },
+    [focusSeatByStep, kbFocusedSeatId]
+  );
+
   return (
     <div className="relative w-full h-full select-none">
       <div
         ref={mountRef}
         data-testid="arena-viewport"
+        tabIndex={0}
         role="region"
-        aria-label={`Interactive 3D venue seat map for ${event.title}. Switch to 2D Map for keyboard seat selection.`}
-        className="w-full h-full"
+        aria-label={`Interactive 3D venue seat map for ${event.title}. Use arrow keys to orbit, bracket keys to cycle seats, Enter to select, V for seat view, plus or minus to zoom, or R to reset.`}
+        onKeyDown={handleCanvasKeyDown}
+        onPointerDown={() => setKbHintVisible(false)}
+        onBlur={() => {
+          setKbHintVisible(false);
+          if (tooltipRef.current && kbFocusedSeatId) {
+            tooltipRef.current.style.opacity = '0';
+            tooltipRef.current.setAttribute('aria-hidden', 'true');
+          }
+        }}
+        className="w-full h-full focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-amber-400"
       />
+      <div role="status" aria-live="polite" className="sr-only">
+        {kbAnnouncement}
+      </div>
+      {kbHintVisible && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed left-4 bottom-24 z-30 hidden rounded-xl border border-amber-400/40 bg-[#0e1526]/95 px-3.5 py-2 text-[11px] font-medium text-slate-100 shadow-xl lg:block"
+        >
+          <span className="font-bold text-amber-300">Keyboard 3D:</span> Arrows orbit ·{' '}
+          <kbd className="rounded bg-white/15 px-1 font-mono">[</kbd>/
+          <kbd className="rounded bg-white/15 px-1 font-mono">]</kbd> cycle seats ·{' '}
+          <kbd className="rounded bg-white/15 px-1 font-mono">Enter</kbd> select ·{' '}
+          <kbd className="rounded bg-white/15 px-1 font-mono">V</kbd> eye view ·{' '}
+          <kbd className="rounded bg-white/15 px-1 font-mono">+/-</kbd> zoom ·{' '}
+          <kbd className="rounded bg-white/15 px-1 font-mono">R</kbd> reset
+        </div>
+      )}
       <div
         ref={tooltipRef}
         id="seat-tooltip"

@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
 import {
   AREA_OPTIONS,
   EVENTS,
@@ -11,6 +10,7 @@ import {
   type VenueType,
   type VenueVibeKey,
 } from '../src/data/events.ts';
+import { atomicWriteFileSync, type DurableStorageAdapter } from './storage.ts';
 
 export interface PartnerAuthSession {
   partnerId: string;
@@ -174,6 +174,7 @@ export class PartnerListingService {
   private readonly secret: string;
   private readonly envAdminPasscodeFn: () => string;
   private readonly persistPath?: string;
+  private readonly storage?: DurableStorageAdapter;
   private claimedAdminHash: string | null = null;
 
   private readonly partnersByEmail = new Map<string, PartnerAccountRecord>();
@@ -189,6 +190,7 @@ export class PartnerListingService {
       hmacSecret?: string;
       getEnvAdminPasscode?: () => string;
       persistPath?: string;
+      storage?: DurableStorageAdapter;
     } = {}
   ) {
     this.secret =
@@ -201,6 +203,7 @@ export class PartnerListingService {
     this.envAdminPasscodeFn =
       options.getEnvAdminPasscode ?? (() => (process.env.ADMIN_PASSCODE || '').trim());
     this.persistPath = options.persistPath;
+    this.storage = options.storage;
 
     this.events = cloneDefaultEvents();
     for (const ev of this.events) {
@@ -216,6 +219,74 @@ export class PartnerListingService {
     this.loadFromDisk();
   }
 
+  private applySnapshot(raw: {
+    claimedAdminHash?: string | null;
+    partners?: PartnerAccountRecord[];
+    events?: EventItem[];
+    pausedVenueIds?: string[];
+    listingMeta?: Array<[string, { ownerId: string; ownerName: string; createdAt: string; eventId: string }]>;
+  }): void {
+    if (typeof raw.claimedAdminHash === 'string' && raw.claimedAdminHash.startsWith('scrypt:')) {
+      this.claimedAdminHash = raw.claimedAdminHash;
+    }
+    if (Array.isArray(raw.partners)) {
+      for (const p of raw.partners) {
+        if (p && typeof p.email === 'string' && typeof p.passwordHash === 'string') {
+          this.partnersByEmail.set(p.email, p);
+        }
+      }
+    }
+    if (Array.isArray(raw.events) && raw.events.length > 0) {
+      this.events.splice(0, this.events.length, ...raw.events);
+    }
+    if (Array.isArray(raw.pausedVenueIds)) {
+      this.pausedVenueIds.clear();
+      for (const id of raw.pausedVenueIds) {
+        if (typeof id === 'string') this.pausedVenueIds.add(id);
+      }
+    }
+    if (Array.isArray(raw.listingMeta)) {
+      for (const [k, v] of raw.listingMeta) {
+        if (typeof k === 'string' && v && typeof v.ownerId === 'string') {
+          this.listingMeta.set(k, v);
+        }
+      }
+    }
+  }
+
+  public async hydrateFromStorage(): Promise<void> {
+    if (!this.storage) return;
+    try {
+      const snap = await this.storage.getJson<{
+        claimedAdminHash?: string | null;
+        partners?: PartnerAccountRecord[];
+        events?: EventItem[];
+        pausedVenueIds?: string[];
+        listingMeta?: Array<[string, { ownerId: string; ownerName: string; createdAt: string; eventId: string }]>;
+      }>('listings-state');
+      if (snap && typeof snap === 'object') {
+        this.applySnapshot(snap);
+      }
+    } catch {
+      // Keep local catalog operational
+    }
+  }
+
+  public async flushToStorage(): Promise<void> {
+    if (!this.storage) return;
+    try {
+      await this.storage.setJson('listings-state', {
+        claimedAdminHash: this.claimedAdminHash,
+        partners: Array.from(this.partnersByEmail.values()),
+        events: this.events,
+        pausedVenueIds: Array.from(this.pausedVenueIds),
+        listingMeta: Array.from(this.listingMeta.entries()),
+      });
+    } catch {
+      // Ignore write error
+    }
+  }
+
   private loadFromDisk(): void {
     if (!this.persistPath) return;
     try {
@@ -227,51 +298,29 @@ export class PartnerListingService {
         pausedVenueIds?: string[];
         listingMeta?: Array<[string, { ownerId: string; ownerName: string; createdAt: string; eventId: string }]>;
       };
-      if (typeof raw.claimedAdminHash === 'string' && raw.claimedAdminHash.startsWith('scrypt:')) {
-        this.claimedAdminHash = raw.claimedAdminHash;
-      }
-      if (Array.isArray(raw.partners)) {
-        for (const p of raw.partners) {
-          if (p && typeof p.email === 'string' && typeof p.passwordHash === 'string') {
-            this.partnersByEmail.set(p.email, p);
-          }
-        }
-      }
-      if (Array.isArray(raw.events) && raw.events.length > 0) {
-        this.events.splice(0, this.events.length, ...raw.events);
-      }
-      if (Array.isArray(raw.pausedVenueIds)) {
-        this.pausedVenueIds.clear();
-        for (const id of raw.pausedVenueIds) {
-          if (typeof id === 'string') this.pausedVenueIds.add(id);
-        }
-      }
-      if (Array.isArray(raw.listingMeta)) {
-        for (const [k, v] of raw.listingMeta) {
-          if (typeof k === 'string' && v && typeof v.ownerId === 'string') {
-            this.listingMeta.set(k, v);
-          }
-        }
-      }
+      this.applySnapshot(raw);
     } catch {
       // ignore corrupt or unreadable state file
     }
   }
 
   private saveToDisk(): void {
-    if (!this.persistPath) return;
-    try {
-      fs.mkdirSync(path.dirname(this.persistPath), { recursive: true });
-      const payload = {
-        claimedAdminHash: this.claimedAdminHash,
-        partners: Array.from(this.partnersByEmail.values()),
-        events: this.events,
-        pausedVenueIds: Array.from(this.pausedVenueIds),
-        listingMeta: Array.from(this.listingMeta.entries()),
-      };
-      fs.writeFileSync(this.persistPath, JSON.stringify(payload), 'utf8');
-    } catch {
-      // ignore write errors on ephemeral/read-only filesystems
+    const payload = {
+      claimedAdminHash: this.claimedAdminHash,
+      partners: Array.from(this.partnersByEmail.values()),
+      events: this.events,
+      pausedVenueIds: Array.from(this.pausedVenueIds),
+      listingMeta: Array.from(this.listingMeta.entries()),
+    };
+    if (this.persistPath) {
+      try {
+        atomicWriteFileSync(this.persistPath, JSON.stringify(payload));
+      } catch {
+        // ignore write errors on ephemeral/read-only filesystems
+      }
+    }
+    if (this.storage?.isShared) {
+      void this.storage.setJson('listings-state', payload).catch(() => {});
     }
   }
 

@@ -9,7 +9,10 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "lint:rules": "eslint .",
+    "test": "tsx --test firestore.rules.test.ts server/security.test.ts server/listings.test.ts server/hackathonFlow.test.ts server/storage.test.ts src/utils/bookingLogic.test.ts",
+    "ci": "npm run lint && npm run lint:rules && npm test && npm run build"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

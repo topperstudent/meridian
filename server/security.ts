@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
 import { EVENTS, type EventItem, type VenueLocationOption } from '../src/data/events.ts';
 import {
   calculatePricing,
@@ -12,6 +11,7 @@ import {
   type PricingResult,
   type SeatData,
 } from '../src/utils/bookingLogic.ts';
+import { atomicWriteFileSync, type DurableStorageAdapter } from './storage.ts';
 
 export interface NormalizedPhoneResult {
   valid: boolean;
@@ -214,10 +214,18 @@ export interface SecurityStoreOptions {
   nowFn?: () => number;
   getEvents?: () => EventItem[];
   persistPath?: string;
+  storage?: DurableStorageAdapter;
   getRazorpayKeyId?: () => string;
   getRazorpayKeySecret?: () => string;
   getRazorpayWebhookSecret?: () => string;
   razorpayFetch?: RazorpayOrderFetcher;
+}
+
+export interface BookingStoreSnapshot {
+  bookedSeatsBySlot?: Record<string, string[]>;
+  confirmedBookings?: ConfirmedBooking[];
+  bookingOwnerHashes?: Array<[string, string]>;
+  seatLocks?: SeatLockRecord[];
 }
 
 export class BookingSecurityService {
@@ -233,6 +241,7 @@ export class BookingSecurityService {
   private readonly nowFn: () => number;
   private readonly getEventsFn: () => EventItem[];
   private readonly persistPath?: string;
+  private readonly storage?: DurableStorageAdapter;
   private readonly getRazorpayKeyIdFn: () => string;
   private readonly getRazorpayKeySecretFn: () => string;
   private readonly getRazorpayWebhookSecretFn: () => string;
@@ -267,6 +276,7 @@ export class BookingSecurityService {
     this.nowFn = options.nowFn ?? (() => Date.now());
     this.getEventsFn = options.getEvents ?? (() => EVENTS);
     this.persistPath = options.persistPath;
+    this.storage = options.storage;
     this.getRazorpayKeyIdFn =
       options.getRazorpayKeyId ??
       (() => (process.env.RAZORPAY_KEY_ID || 'rzp_test_U3y7w81yEE3egg').trim());
@@ -293,61 +303,154 @@ export class BookingSecurityService {
     this.loadFromDisk();
   }
 
-  private loadFromDisk(): void {
-    if (!this.persistPath) return;
-    try {
-      if (!fs.existsSync(this.persistPath)) return;
-      const raw = JSON.parse(fs.readFileSync(this.persistPath, 'utf8')) as {
-        bookedSeatsBySlot?: Record<string, string[]>;
-        confirmedBookings?: ConfirmedBooking[];
-        bookingOwnerHashes?: Array<[string, string]>;
-      };
-      if (raw.bookedSeatsBySlot && typeof raw.bookedSeatsBySlot === 'object') {
-        for (const [slot, seats] of Object.entries(raw.bookedSeatsBySlot)) {
-          if (Array.isArray(seats)) {
-            this.bookedSeatsBySlot.set(slot, new Set(seats.filter((s) => typeof s === 'string')));
+  public exportSnapshot(): BookingStoreSnapshot {
+    const now = this.nowFn();
+    this.cleanupExpired(now);
+    return {
+      bookedSeatsBySlot: Object.fromEntries(
+        Array.from(this.bookedSeatsBySlot.entries()).map(([k, v]) => [k, Array.from(v)])
+      ),
+      confirmedBookings: Array.from(this.confirmedBookings.values()),
+      bookingOwnerHashes: Array.from(this.bookingOwnerHash.entries()),
+      seatLocks: Array.from(this.seatLocks.values()).filter(
+        (l) => !l.released && !l.consumed && now <= l.expiresAt
+      ),
+    };
+  }
+
+  public importSnapshot(raw: BookingStoreSnapshot): void {
+    const now = this.nowFn();
+    if (raw.bookedSeatsBySlot && typeof raw.bookedSeatsBySlot === 'object') {
+      for (const [slot, seats] of Object.entries(raw.bookedSeatsBySlot)) {
+        if (Array.isArray(seats)) {
+          const existing = this.bookedSeatsBySlot.get(slot) ?? new Set<string>();
+          for (const s of seats) {
+            if (typeof s === 'string') existing.add(s);
           }
+          this.bookedSeatsBySlot.set(slot, existing);
         }
       }
-      if (Array.isArray(raw.confirmedBookings)) {
-        for (const b of raw.confirmedBookings) {
-          if (b && typeof b.bookingId === 'string') {
-            this.confirmedBookings.set(b.bookingId, b);
-            if (b.razorpayPaymentId && b.paymentStatus !== 'cancelled') {
+    }
+    if (Array.isArray(raw.confirmedBookings)) {
+      for (const b of raw.confirmedBookings) {
+        if (b && typeof b.bookingId === 'string') {
+          this.confirmedBookings.set(b.bookingId, b);
+          if (b.paymentStatus === 'cancelled') {
+            const venuePart = b.venueId ?? b.venueName;
+            const slotKey = `${b.eventId}::${venuePart}::${b.showtime}`;
+            const slotSet = this.bookedSeatsBySlot.get(slotKey);
+            if (slotSet) {
+              for (const s of b.seats) slotSet.delete(s.id);
+            }
+          } else {
+            if (b.razorpayPaymentId) {
               this.processedPaymentIds.set(b.razorpayPaymentId, b);
             }
-            if (b.razorpayOrderId && b.paymentStatus !== 'cancelled') {
+            if (b.razorpayOrderId) {
               this.processedOrderIds.set(b.razorpayOrderId, b);
             }
           }
         }
       }
-      if (Array.isArray(raw.bookingOwnerHashes)) {
-        for (const [bid, hash] of raw.bookingOwnerHashes) {
-          if (typeof bid === 'string' && typeof hash === 'string') {
-            this.bookingOwnerHash.set(bid, hash);
+    }
+    if (Array.isArray(raw.bookingOwnerHashes)) {
+      for (const [bid, hash] of raw.bookingOwnerHashes) {
+        if (typeof bid === 'string' && typeof hash === 'string') {
+          this.bookingOwnerHash.set(bid, hash);
+        }
+      }
+    }
+    if (Array.isArray(raw.seatLocks)) {
+      for (const lock of raw.seatLocks) {
+        if (
+          lock &&
+          typeof lock.lockId === 'string' &&
+          !lock.released &&
+          !lock.consumed &&
+          now <= lock.expiresAt &&
+          !this.seatLocks.has(lock.lockId)
+        ) {
+          this.seatLocks.set(lock.lockId, lock);
+          if (lock.razorpayOrderId) {
+            this.orderIdToLockId.set(lock.razorpayOrderId, lock.lockId);
           }
         }
       }
+    }
+  }
+
+  public async hydrateFromStorage(): Promise<void> {
+    if (!this.storage) return;
+    try {
+      const snap = await this.storage.getJson<BookingStoreSnapshot>('bookings-state');
+      if (snap && typeof snap === 'object') {
+        this.importSnapshot(snap);
+      }
+    } catch {
+      // Keep local memory state operational if remote store is temporarily unreachable
+    }
+  }
+
+  public async flushToStorage(): Promise<void> {
+    if (!this.storage) return;
+    try {
+      await this.storage.setJson('bookings-state', this.exportSnapshot());
+    } catch {
+      // Non-fatal fallback
+    }
+  }
+
+  public async acquireDistributedSeatLocks(
+    slotKey: string,
+    seatIds: string[],
+    ownerId: string
+  ): Promise<{ acquired: boolean; conflictSeatId?: string }> {
+    if (!this.storage || !this.storage.isShared || seatIds.length === 0) {
+      return { acquired: true };
+    }
+    const keys = seatIds.map((sid) => `seat:${slotKey}:${sid}`);
+    const res = await this.storage.acquireLocks(keys, ownerId, this.seatLockTtlMs);
+    if (res.acquired) return { acquired: true };
+    const conflictSeatId = res.conflictKey?.split(':').pop();
+    return { acquired: false, conflictSeatId };
+  }
+
+  public async releaseDistributedSeatLocks(
+    slotKey: string,
+    seatIds: string[],
+    ownerId: string
+  ): Promise<void> {
+    if (!this.storage || !this.storage.isShared || seatIds.length === 0) return;
+    const keys = seatIds.map((sid) => `seat:${slotKey}:${sid}`);
+    await this.storage.releaseLocks(keys, ownerId);
+  }
+
+  public getLockSnapshot(lockId: string): SeatLockRecord | undefined {
+    return this.seatLocks.get(lockId);
+  }
+
+  private loadFromDisk(): void {
+    if (!this.persistPath) return;
+    try {
+      if (!fs.existsSync(this.persistPath)) return;
+      const raw = JSON.parse(fs.readFileSync(this.persistPath, 'utf8')) as BookingStoreSnapshot;
+      this.importSnapshot(raw);
     } catch {
       // ignore corrupt or unreadable persistence file
     }
   }
 
   private saveToDisk(): void {
-    if (!this.persistPath) return;
-    try {
-      fs.mkdirSync(path.dirname(this.persistPath), { recursive: true });
-      const payload = {
-        bookedSeatsBySlot: Object.fromEntries(
-          Array.from(this.bookedSeatsBySlot.entries()).map(([k, v]) => [k, Array.from(v)])
-        ),
-        confirmedBookings: Array.from(this.confirmedBookings.values()),
-        bookingOwnerHashes: Array.from(this.bookingOwnerHash.entries()),
-      };
-      fs.writeFileSync(this.persistPath, JSON.stringify(payload), 'utf8');
-    } catch {
-      // ignore write errors on ephemeral/read-only filesystems
+    const payload = this.exportSnapshot();
+    if (this.persistPath) {
+      try {
+        atomicWriteFileSync(this.persistPath, JSON.stringify(payload));
+      } catch {
+        // ignore write errors on ephemeral/read-only filesystems
+      }
+    }
+    if (this.storage?.isShared) {
+      void this.storage.setJson('bookings-state', payload).catch(() => {});
     }
   }
 

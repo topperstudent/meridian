@@ -8,6 +8,7 @@ import {
   limit,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -542,25 +543,41 @@ export async function persistFirestoreBooking(
   };
 
   try {
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'bookings', booking.bookingId), {
-      ...bookingPayload,
-      createdAt: serverTimestamp(),
-    });
+    await runTransaction(db, async (tx) => {
+      const targetSeats = booking.seats.slice(0, 10);
+      const seatEntries = targetSeats.map((s) => {
+        const slotSeatId = sanitizeId(`${slotKey}_${s.id}`, `seat_${s.id}`).slice(0, 128);
+        return {
+          seatId: s.id.slice(0, 20),
+          slotSeatId,
+          ref: doc(db, 'slotSeats', slotSeatId),
+        };
+      });
 
-    for (const s of booking.seats.slice(0, 10)) {
-      const slotSeatId = sanitizeId(`${slotKey}_${s.id}`, `seat_${s.id}`).slice(0, 128);
-      batch.set(doc(db, 'slotSeats', slotSeatId), {
-        slotSeatId,
-        slotKey,
-        seatId: s.id.slice(0, 20),
-        bookingId: booking.bookingId,
-        bookedBy: uid,
+      const existingSnaps = await Promise.all(seatEntries.map((entry) => tx.get(entry.ref)));
+      const conflicts = seatEntries
+        .filter((_, idx) => existingSnaps[idx].exists())
+        .map((entry) => entry.seatId);
+      if (conflicts.length > 0) {
+        throw new Error(`Seat already reserved in cloud: ${conflicts.join(', ')}`);
+      }
+
+      tx.set(doc(db, 'bookings', booking.bookingId), {
+        ...bookingPayload,
         createdAt: serverTimestamp(),
       });
-    }
 
-    await batch.commit();
+      for (const entry of seatEntries) {
+        tx.set(entry.ref, {
+          slotSeatId: entry.slotSeatId,
+          slotKey,
+          seatId: entry.seatId,
+          bookingId: booking.bookingId,
+          bookedBy: uid,
+          createdAt: serverTimestamp(),
+        });
+      }
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, bookingPath);
   }
