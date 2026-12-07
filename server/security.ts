@@ -416,6 +416,46 @@ export class BookingSecurityService {
     return Array.from(new Set([...permanent, ...activeLocks]));
   }
 
+  public getCustomerSlotBookedSeatIds(
+    eventId: string,
+    venueId: string,
+    showtime: string,
+    phoneHash: string
+  ): string[] {
+    const now = this.nowFn();
+    this.cleanupExpired(now);
+    const slotKey = `${eventId}::${venueId}::${showtime}`;
+    const mine = new Set<string>();
+    for (const [bookingId, ownerHash] of this.bookingOwnerHash.entries()) {
+      if (ownerHash !== phoneHash) continue;
+      const booking = this.confirmedBookings.get(bookingId);
+      if (!booking || booking.paymentStatus === 'cancelled') continue;
+      if (
+        booking.eventId === eventId &&
+        (booking.venueId ?? '') === venueId &&
+        booking.showtime === showtime
+      ) {
+        for (const seat of booking.seats) {
+          mine.add(seat.id);
+        }
+      }
+    }
+    for (const lock of this.seatLocks.values()) {
+      if (
+        !lock.released &&
+        !lock.consumed &&
+        now <= lock.expiresAt &&
+        lock.slotKey === slotKey &&
+        lock.phoneHash === phoneHash
+      ) {
+        for (const sid of lock.seatIds) {
+          mine.add(sid);
+        }
+      }
+    }
+    return Array.from(mine);
+  }
+
   private validateVenueAndSeats(params: {
     eventId: string;
     venueId: string;

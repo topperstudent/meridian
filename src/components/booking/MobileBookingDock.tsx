@@ -1,12 +1,10 @@
 import {
-  Armchair,
   ChevronDown,
   ChevronUp,
   Eye,
   LogOut,
   RotateCcw,
   Sparkles,
-  Users,
 } from 'lucide-react';
 import type { VenueLocationOption } from '../../data/events';
 import {
@@ -34,9 +32,7 @@ interface MobileBookingDockProps {
   pricing: PricingResult;
   primaryCtaClass: string;
   mobileSheetOpen: boolean;
-  presentationMode: 'crowd' | 'seats';
   qualityMode: 'hd' | 'eco';
-  onTogglePresentationMode: () => void;
   onToggleQualityMode: () => void;
   onToggleSheet: () => void;
   onCloseSheet: () => void;
@@ -68,9 +64,7 @@ export default function MobileBookingDock({
   pricing,
   primaryCtaClass,
   mobileSheetOpen,
-  presentationMode,
   qualityMode,
-  onTogglePresentationMode,
   onToggleQualityMode,
   onToggleSheet,
   onCloseSheet,
@@ -134,29 +128,6 @@ export default function MobileBookingDock({
               <span>POV</span>
             </button>
           )}
-
-          <button
-            type="button"
-            aria-pressed={presentationMode === 'crowd'}
-            onClick={onTogglePresentationMode}
-            className={`inline-flex min-h-[30px] items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${
-              presentationMode === 'crowd'
-                ? 'bg-emerald-500/25 text-emerald-200'
-                : 'bg-amber-500/25 text-amber-200'
-            }`}
-          >
-            {presentationMode === 'crowd' ? (
-              <>
-                <Users className="h-3 w-3" aria-hidden="true" />
-                <span>Crowd</span>
-              </>
-            ) : (
-              <>
-                <Armchair className="h-3 w-3" aria-hidden="true" />
-                <span>Seats</span>
-              </>
-            )}
-          </button>
 
           <button
             type="button"

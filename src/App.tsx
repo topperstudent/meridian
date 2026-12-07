@@ -656,6 +656,7 @@ export default function App() {
             bookedSeatIds={bookedBySlot.get(activeSlotKey) ?? []}
             myBookedSeatIds={activeMyBookedSeatIds}
             customerRawPhone={customerSession?.rawPhone ?? ''}
+            customerToken={customerSession?.token ?? null}
             onChangeShowtime={handleChangeShowtime}
             onBack={() => setActiveSession(null)}
             onWatchMovieClip={(ev) => setClipEvent(ev)}

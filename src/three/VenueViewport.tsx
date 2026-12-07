@@ -596,13 +596,17 @@ export default function VenueViewport({
     }
 
     if (event.venueType === 'cricket') {
-      rt.scene.background = new THREE.Color(0x5bb3f5);
-      rt.scene.fog = new THREE.FogExp2(0x7cc4f8, 0.0018);
-      rt.renderer.toneMappingExposure = 0.94;
+      rt.scene.background = new THREE.Color(0x3ea6ee);
+      rt.scene.fog = new THREE.FogExp2(0x7cc4f8, 0.0014);
+      rt.renderer.toneMappingExposure = 1.04;
+    } else if (event.venueType === 'football' || event.venueType === 'tennis') {
+      rt.scene.background = new THREE.Color(0x091630);
+      rt.scene.fog = new THREE.FogExp2(0x0d2147, 0.0022);
+      rt.renderer.toneMappingExposure = 1.02;
     } else {
-      rt.scene.background = new THREE.Color(0x04060c);
-      rt.scene.fog = new THREE.FogExp2(0x04060c, 0.0038);
-      rt.renderer.toneMappingExposure = 0.78;
+      rt.scene.background = new THREE.Color(0x070c18);
+      rt.scene.fog = new THREE.FogExp2(0x091022, 0.003);
+      rt.renderer.toneMappingExposure = 0.96;
     }
 
     const built = buildVenueScene(

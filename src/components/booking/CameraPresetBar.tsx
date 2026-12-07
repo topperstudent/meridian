@@ -1,4 +1,4 @@
-import { Armchair, Eye, Grid2x2, LogOut, Minus, Plus, RotateCcw, Sparkles, Users } from 'lucide-react';
+import { Eye, Grid2x2, LogOut, Minus, Plus, RotateCcw, Sparkles } from 'lucide-react';
 import type { TierSummary } from '../../utils/bookingLogic';
 
 interface CameraPresetBarProps {
@@ -11,9 +11,7 @@ interface CameraPresetBarProps {
   overviewLabel: string;
   frontLabel: string;
   sightlineLabel: string;
-  presentationMode: 'crowd' | 'seats';
   qualityMode: 'hd' | 'eco';
-  onTogglePresentationMode: () => void;
   onToggleQualityMode: () => void;
   onPreset: (
     mode: 'overview' | 'front' | 'reset' | 'section' | 'seat' | 'zoomIn' | 'zoomOut',
@@ -33,9 +31,7 @@ export default function CameraPresetBar({
   overviewLabel,
   frontLabel,
   sightlineLabel,
-  presentationMode,
   qualityMode,
-  onTogglePresentationMode,
   onToggleQualityMode,
   onPreset,
   onLeaveSeat,
@@ -156,31 +152,6 @@ export default function CameraPresetBar({
             </button>
           </div>
         )}
-
-        <button
-          type="button"
-          data-testid="toggle-presentation-mode-btn"
-          aria-pressed={presentationMode === 'crowd'}
-          onClick={onTogglePresentationMode}
-          title={presentationMode === 'crowd' ? 'Switch to clear seat selection view' : 'Show full matchday crowd'}
-          className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-            presentationMode === 'crowd'
-              ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
-              : 'border-amber-400/40 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
-          }`}
-        >
-          {presentationMode === 'crowd' ? (
-            <>
-              <Users className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Crowd</span>
-            </>
-          ) : (
-            <>
-              <Armchair className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Pick Seats</span>
-            </>
-          )}
-        </button>
 
         <button
           type="button"

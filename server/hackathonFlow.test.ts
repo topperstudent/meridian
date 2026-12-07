@@ -599,6 +599,39 @@ test('Scenarios 13, 16, 19, 20: Auth/IDOR, OTP sign-in & ticket cancellation, ra
     });
     const verBJson = (await verB.json()) as { customerSessionToken: string };
 
+    // User A sees booked seat in mySeatIds (Orange), while User B and anonymous callers see it in seatIds only (Red)
+    const slotBookedUrl = `${srv.baseUrl}/api/slots/${encodeURIComponent(slot.eventId)}/${encodeURIComponent(
+      slot.venueId
+    )}/booked?showtime=${encodeURIComponent(slot.showtime)}`;
+
+    const slotBookedAnon = await fetch(slotBookedUrl);
+    assert.equal(slotBookedAnon.status, 200);
+    const anonJson = (await slotBookedAnon.json()) as { seatIds: string[]; mySeatIds: string[] };
+    assert.equal(anonJson.seatIds.includes(slot.seatIds[0]), true);
+    assert.deepEqual(anonJson.mySeatIds, []);
+
+    const slotBookedUserA = await fetch(slotBookedUrl, {
+      headers: { Authorization: `Bearer ${verAJson.customerSessionToken}` },
+    });
+    assert.equal(slotBookedUserA.status, 200);
+    const userABookedJson = (await slotBookedUserA.json()) as {
+      seatIds: string[];
+      mySeatIds: string[];
+    };
+    assert.equal(userABookedJson.seatIds.includes(slot.seatIds[0]), true);
+    assert.equal(userABookedJson.mySeatIds.includes(slot.seatIds[0]), true);
+
+    const slotBookedUserB = await fetch(slotBookedUrl, {
+      headers: { Authorization: `Bearer ${verBJson.customerSessionToken}` },
+    });
+    assert.equal(slotBookedUserB.status, 200);
+    const userBBookedJson = (await slotBookedUserB.json()) as {
+      seatIds: string[];
+      mySeatIds: string[];
+    };
+    assert.equal(userBBookedJson.seatIds.includes(slot.seatIds[0]), true);
+    assert.deepEqual(userBBookedJson.mySeatIds, []);
+
     const idorCancel = await fetch(
       `${srv.baseUrl}/api/bookings/${payAJson.booking.bookingId}/cancel`,
       {
@@ -608,7 +641,7 @@ test('Scenarios 13, 16, 19, 20: Auth/IDOR, OTP sign-in & ticket cancellation, ra
     );
     assert.equal(idorCancel.status, 403);
 
-    // Owner User A cancels -> 200 Cancelled + seat released from bookedSeatsBySlot
+    // Owner User A cancels -> 200 Cancelled + seat released from bookedSeatsBySlot & mySeatIds
     const ownerCancel = await fetch(
       `${srv.baseUrl}/api/bookings/${payAJson.booking.bookingId}/cancel`,
       {
@@ -620,13 +653,12 @@ test('Scenarios 13, 16, 19, 20: Auth/IDOR, OTP sign-in & ticket cancellation, ra
     const cancelJson = (await ownerCancel.json()) as { booking: { paymentStatus: string } };
     assert.equal(cancelJson.booking.paymentStatus, 'cancelled');
 
-    const slotBookedAfter = await fetch(
-      `${srv.baseUrl}/api/slots/${encodeURIComponent(slot.eventId)}/${encodeURIComponent(
-        slot.venueId
-      )}/booked?showtime=${encodeURIComponent(slot.showtime)}`
-    );
-    const bookedJson = (await slotBookedAfter.json()) as { seatIds: string[] };
+    const slotBookedAfter = await fetch(slotBookedUrl, {
+      headers: { Authorization: `Bearer ${verAJson.customerSessionToken}` },
+    });
+    const bookedJson = (await slotBookedAfter.json()) as { seatIds: string[]; mySeatIds: string[] };
     assert.equal(bookedJson.seatIds.includes(slot.seatIds[0]), false);
+    assert.equal(bookedJson.mySeatIds.includes(slot.seatIds[0]), false);
 
     // Scenario 16: Auth endpoint rate limiter trips 429 after 15 attempts
     let gotRateLimited = false;

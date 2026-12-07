@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { EventItem, VenueLocationOption } from '../../data/events';
 import type { SeatData } from '../../utils/bookingLogic';
+import { createAnimeToonMaterial } from '../animeMaterials';
 import {
   buildCrowdCluster,
   sampleEllipticalRingSlots,
@@ -27,10 +28,10 @@ export function buildShowArenaScene(
 ): BuiltVenueScene {
   const ARC_CENTER_Z = -9.5;
   const isLite = isSoftwareGl || qualityMode === 'eco';
-  const hemi = new THREE.HemisphereLight(0x7ca6e8, 0x070a12, 0.5);
+  const hemi = new THREE.HemisphereLight(0x8bb6ff, 0x0b1224, 0.74);
   root.add(hemi);
 
-  const key = new THREE.DirectionalLight(0xfff1dc, 0.84);
+  const key = new THREE.DirectionalLight(0xfff1dc, 1.08);
   key.position.set(22, 42, 26);
   root.add(key);
 
@@ -54,20 +55,16 @@ export function buildShowArenaScene(
   disposables.push(floorTex);
   const arenaFloor = new THREE.Mesh(
     new THREE.CircleGeometry(56, 72),
-    new THREE.MeshStandardMaterial({
+    createAnimeToonMaterial({
       color: 0xffffff,
       map: floorTex,
-      roughness: 0.72,
-      metalness: 0.15,
     })
   );
   arenaFloor.rotation.x = -Math.PI / 2;
   root.add(arenaFloor);
 
-  const wallMat = new THREE.MeshStandardMaterial({
-    color: 0x0f1626,
-    roughness: 0.8,
-    metalness: 0.25,
+  const wallMat = createAnimeToonMaterial({
+    color: 0x15223b,
     side: THREE.DoubleSide,
   });
   const outerBowl = new THREE.Mesh(
@@ -88,7 +85,7 @@ export function buildShowArenaScene(
 
   const upperRim = new THREE.Mesh(
     new THREE.TorusGeometry(40.5, 0.32, 10, 48, THREE.MathUtils.degToRad(144)),
-    new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3 })
+    createAnimeToonMaterial({ color: 0x26395c })
   );
   upperRim.rotation.x = Math.PI / 2;
   upperRim.rotation.z = THREE.MathUtils.degToRad(18);
@@ -100,11 +97,7 @@ export function buildShowArenaScene(
   stageGroup.position.set(0, 0, -14);
   root.add(stageGroup);
 
-  const stageBodyMat = new THREE.MeshStandardMaterial({
-    color: 0x111827,
-    roughness: 0.42,
-    metalness: 0.45,
-  });
+  const stageBodyMat = createAnimeToonMaterial({ color: 0x162238 });
   const mainDeck = new THREE.Mesh(new THREE.BoxGeometry(18.5, 1.4, 8.8), stageBodyMat);
   mainDeck.position.set(0, 0.7, 0);
   stageGroup.add(mainDeck);
@@ -113,17 +106,15 @@ export function buildShowArenaScene(
   catwalk.position.set(0, 0.625, 6.8);
   stageGroup.add(catwalk);
 
-  const cyanTrimMat = new THREE.MeshStandardMaterial({
+  const cyanTrimMat = createAnimeToonMaterial({
     color: 0x38bdf8,
     emissive: 0x0ea5e9,
     emissiveIntensity: 1.05,
-    roughness: 0.24,
   });
-  const goldTrimMat = new THREE.MeshStandardMaterial({
+  const goldTrimMat = createAnimeToonMaterial({
     color: 0xfbbf24,
     emissive: 0xf59e0b,
     emissiveIntensity: 0.92,
-    roughness: 0.24,
   });
 
   const deckStrip = new THREE.Mesh(new THREE.BoxGeometry(18.6, 0.14, 0.14), cyanTrimMat);
@@ -136,7 +127,7 @@ export function buildShowArenaScene(
 
   const centerPad = new THREE.Mesh(
     new THREE.CylinderGeometry(2.6, 2.8, 0.22, 32),
-    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.25, metalness: 0.7 })
+    createAnimeToonMaterial({ color: 0x253552 })
   );
   centerPad.position.set(0, 1.51, 0.8);
   stageGroup.add(centerPad);
@@ -146,7 +137,7 @@ export function buildShowArenaScene(
   centerRing.position.set(0, 1.44, 0.8);
   stageGroup.add(centerRing);
 
-  const instrMat = new THREE.MeshStandardMaterial({ color: 0x090d16, metalness: 0.75, roughness: 0.25 });
+  const instrMat = createAnimeToonMaterial({ color: 0x101829 });
   const pianoBody = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.72, 1.4), instrMat);
   pianoBody.position.set(0, 1.98, 0.6);
   stageGroup.add(pianoBody);
@@ -170,37 +161,35 @@ export function buildShowArenaScene(
   disposables.push(stageScreenTex);
   const backdropFrame = new THREE.Mesh(
     new THREE.BoxGeometry(16.8, 6.8, 0.45),
-    new THREE.MeshStandardMaterial({ color: 0x0b0f19, metalness: 0.8, roughness: 0.28 })
+    createAnimeToonMaterial({ color: 0x111a2e })
   );
   backdropFrame.position.set(0, 4.8, -4.1);
   stageGroup.add(backdropFrame);
 
   const backdropScreen = new THREE.Mesh(
     new THREE.PlaneGeometry(16.0, 6.1),
-    new THREE.MeshStandardMaterial({
+    createAnimeToonMaterial({
       color: 0xffffff,
       map: stageScreenTex,
       emissive: 0xffffff,
       emissiveMap: stageScreenTex,
-      emissiveIntensity: 0.84,
-      roughness: 0.32,
+      emissiveIntensity: 0.86,
     })
   );
   backdropScreen.position.set(0, 4.8, -3.86);
   stageGroup.add(backdropScreen);
 
-  const imagMat = new THREE.MeshStandardMaterial({
+  const imagMat = createAnimeToonMaterial({
     color: 0xffffff,
     map: stageScreenTex,
     emissive: 0xffffff,
     emissiveMap: stageScreenTex,
-    emissiveIntensity: 0.85,
-    roughness: 0.32,
+    emissiveIntensity: 0.86,
   });
   [-12.2, 12.2].forEach((ix) => {
     const imagFrame = new THREE.Mesh(
       new THREE.BoxGeometry(3.4, 5.2, 0.35),
-      new THREE.MeshStandardMaterial({ color: 0x0b0f19, metalness: 0.75, roughness: 0.3 })
+      createAnimeToonMaterial({ color: 0x111a2e })
     );
     imagFrame.position.set(ix, 5.4, -2.5);
     imagFrame.rotation.y = ix < 0 ? 0.28 : -0.28;
@@ -212,7 +201,7 @@ export function buildShowArenaScene(
     stageGroup.add(imagFace);
   });
 
-  const trussMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.85, roughness: 0.25 });
+  const trussMat = createAnimeToonMaterial({ color: 0x3b4d6e });
   [-9.8, 9.8].forEach((xp) => {
     const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.75, 11.2, 0.75), trussMat);
     pillar.position.set(xp, 5.6, -3.6);
@@ -220,7 +209,7 @@ export function buildShowArenaScene(
 
     const speakerStack = new THREE.Mesh(
       new THREE.BoxGeometry(1.15, 3.4, 1.1),
-      new THREE.MeshStandardMaterial({ color: 0x161b26, roughness: 0.55, metalness: 0.35 })
+      createAnimeToonMaterial({ color: 0x1e2b45 })
     );
     speakerStack.position.set(xp * 0.94, 7.6, -1.8);
     stageGroup.add(speakerStack);
@@ -279,12 +268,11 @@ export function buildShowArenaScene(
     stageGroup.add(beam);
   }
 
-  // Semicircular tiered stands + extra dense fill arcs
   const platformTiers = [
     {
       stepH: 0.36,
       trimColor: 0xf59e0b,
-      riserColor: 0x161f33,
+      riserColor: 0x1c2b4a,
       rows: [
         { radius: 9.6, y: 0.24 },
         { radius: 10.6, y: 0.42 },
@@ -296,7 +284,7 @@ export function buildShowArenaScene(
     {
       stepH: 0.95,
       trimColor: 0x38bdf8,
-      riserColor: 0x131b2c,
+      riserColor: 0x182540,
       rows: [
         { radius: 17.4, y: 2.35 },
         { radius: 18.5, y: 2.82 },
@@ -310,7 +298,7 @@ export function buildShowArenaScene(
     {
       stepH: 0.95,
       trimColor: 0x94a3b8,
-      riserColor: 0x0f1624,
+      riserColor: 0x131f38,
       rows: [
         { radius: 28.2, y: 8.2 },
         { radius: 29.4, y: 8.8 },
@@ -331,16 +319,11 @@ export function buildShowArenaScene(
   ];
 
   for (const tier of platformTiers) {
-    const riserMat = new THREE.MeshStandardMaterial({
-      color: tier.riserColor,
-      roughness: 0.78,
-      metalness: 0.18,
-    });
-    const trimMat = new THREE.MeshStandardMaterial({
+    const riserMat = createAnimeToonMaterial({ color: tier.riserColor });
+    const trimMat = createAnimeToonMaterial({
       color: tier.trimColor,
       emissive: tier.trimColor,
-      emissiveIntensity: 0.35,
-      roughness: 0.3,
+      emissiveIntensity: 0.45,
     });
 
     for (const row of tier.rows) {
@@ -384,7 +367,7 @@ export function buildShowArenaScene(
     root.add(fascia);
   }
 
-  // Dense 3,200+ Instanced Concert Seats & Cheering Audience
+  // Clean dense instanced anime concert hall seats (zero crowd figures)
   const spacing = isLite ? 0.88 : 0.64;
   const crowdSlots: CrowdSlot[] = [];
   for (const tier of platformTiers) {
@@ -402,8 +385,7 @@ export function buildShowArenaScene(
             spacing,
             aisleEvery: isLite ? 11 : 15,
             lookAt: [0, -13.5],
-            seatColorHex: 0x1e293b,
-            occupancyBias: 0.04,
+            seatColorHex: 0x1e3a8a,
           })
         );
       }
@@ -413,10 +395,8 @@ export function buildShowArenaScene(
   const crowd = buildCrowdCluster({
     slots: crowdSlots,
     interactiveSeats: seats,
-    baseSeatColor: 0x1e293b,
-    altSeatColor: 0x0f172a,
-    teamColors: [0x38bdf8, 0xfbbf24],
-    occupancy: 0.9,
+    baseSeatColor: 0x1e3a8a,
+    altSeatColor: 0x172554,
     seed: 7741 + event.id.length * 29,
   });
   crowd.setPresentationMode(presentationMode);
@@ -437,7 +417,7 @@ export function buildShowArenaScene(
     seatsById,
     crowdStats: {
       totalVisualSeats: crowd.totalVisualSeats + seatMeshes.length,
-      totalSpectators: crowd.totalSpectators,
+      totalSpectators: 0,
     },
     setPresentationMode: (mode) => crowd.setPresentationMode(mode),
     presets: {

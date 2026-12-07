@@ -1,51 +1,42 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { SeatData } from '../utils/bookingLogic';
+import { getAnimeGradientMap } from './animeMaterials';
 
 export const SEAT_PALETTES = {
   available: {
     color: 0x0ea5e9,
-    emissive: 0x0369a1,
-    emissiveIntensity: 0.22,
-    roughness: 0.36,
-    metalness: 0.22,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.28,
   },
   hover: {
     color: 0x38bdf8,
-    emissive: 0x0284c7,
-    emissiveIntensity: 0.85,
-    roughness: 0.2,
-    metalness: 0.28,
+    emissive: 0x0ea5e9,
+    emissiveIntensity: 0.92,
   },
   selected: {
     color: 0x10b981,
     emissive: 0x059669,
-    emissiveIntensity: 0.82,
-    roughness: 0.2,
-    metalness: 0.26,
+    emissiveIntensity: 0.85,
   },
   myBooked: {
     color: 0xf97316,
-    emissive: 0xc2410c,
-    emissiveIntensity: 0.56,
-    roughness: 0.28,
-    metalness: 0.22,
+    emissive: 0xea580c,
+    emissiveIntensity: 0.72,
   },
   booked: {
     color: 0xdc2626,
-    emissive: 0x7f1d1d,
-    emissiveIntensity: 0.28,
-    roughness: 0.45,
-    metalness: 0.14,
+    emissive: 0x991b1b,
+    emissiveIntensity: 0.42,
   },
 };
 
 export interface SeatMaterialPool {
-  available: THREE.MeshStandardMaterial;
-  hover: THREE.MeshStandardMaterial;
-  selected: THREE.MeshStandardMaterial;
-  myBooked: THREE.MeshStandardMaterial;
-  booked: THREE.MeshStandardMaterial;
+  available: THREE.MeshToonMaterial;
+  hover: THREE.MeshToonMaterial;
+  selected: THREE.MeshToonMaterial;
+  myBooked: THREE.MeshToonMaterial;
+  booked: THREE.MeshToonMaterial;
 }
 
 export function applySeatMeshState(mesh: THREE.Mesh, isHovered: boolean): void {
@@ -56,7 +47,7 @@ export function applySeatMeshState(mesh: THREE.Mesh, isHovered: boolean): void {
 
   if (seat.status === 'booked') {
     nextMat = seat.bookedByMe ? pool?.myBooked : pool?.booked;
-    yOffset = seat.bookedByMe ? 0.06 : 0;
+    yOffset = seat.bookedByMe ? 0.08 : 0;
   } else if (seat.status === 'selected') {
     nextMat = pool?.selected;
     yOffset = isHovered ? 0.2 : 0.14;
@@ -76,12 +67,10 @@ export function applySeatMeshState(mesh: THREE.Mesh, isHovered: boolean): void {
     } else if (isHovered) {
       palette = SEAT_PALETTES.hover;
     }
-    const mat = mesh.material as THREE.MeshStandardMaterial;
+    const mat = mesh.material as THREE.MeshToonMaterial;
     mat.color.setHex(palette.color);
     mat.emissive.setHex(palette.emissive);
     mat.emissiveIntensity = palette.emissiveIntensity;
-    mat.roughness = palette.roughness;
-    mat.metalness = palette.metalness;
   }
   mesh.position.y = seat.baseY + yOffset;
 }
@@ -92,8 +81,8 @@ export function animateDynamicSeats(
   elapsedSec: number
 ): boolean {
   let active = false;
-  let pulsedSelectedMat: THREE.MeshStandardMaterial | null = null;
-  let pulsedHoverMat: THREE.MeshStandardMaterial | null = null;
+  let pulsedSelectedMat: THREE.MeshToonMaterial | null = null;
+  let pulsedHoverMat: THREE.MeshToonMaterial | null = null;
 
   for (let i = 0; i < seatMeshes.length; i++) {
     const mesh = seatMeshes[i];
@@ -106,14 +95,14 @@ export function animateDynamicSeats(
       const wave = Math.sin(elapsedSec * 3.4 + i * 0.45);
       mesh.position.y = seat.baseY + 0.14 + hoverBoost + wave * 0.038;
       if (!pulsedSelectedMat) {
-        pulsedSelectedMat = mesh.material as THREE.MeshStandardMaterial;
+        pulsedSelectedMat = mesh.material as THREE.MeshToonMaterial;
         pulsedSelectedMat.emissiveIntensity = 0.8 + Math.sin(elapsedSec * 3.8) * 0.16;
       }
     } else if (mesh === hoveredMesh && seat.status === 'available') {
       active = true;
       mesh.position.y = seat.baseY + 0.12 + Math.sin(elapsedSec * 5.2) * 0.025;
       if (!pulsedHoverMat) {
-        pulsedHoverMat = mesh.material as THREE.MeshStandardMaterial;
+        pulsedHoverMat = mesh.material as THREE.MeshToonMaterial;
         pulsedHoverMat.emissiveIntensity = 0.85 + Math.sin(elapsedSec * 5.6) * 0.16;
       }
     }
@@ -343,13 +332,14 @@ export function addSeatMeshes(
   root.add(seatsGroup);
   const seatMeshes: THREE.Mesh[] = [];
   const seatsById = new Map<string, THREE.Mesh>();
+  const gradientMap = getAnimeGradientMap();
 
   const pooledMats: SeatMaterialPool = {
-    available: new THREE.MeshStandardMaterial(SEAT_PALETTES.available),
-    hover: new THREE.MeshStandardMaterial(SEAT_PALETTES.hover),
-    selected: new THREE.MeshStandardMaterial(SEAT_PALETTES.selected),
-    myBooked: new THREE.MeshStandardMaterial(SEAT_PALETTES.myBooked),
-    booked: new THREE.MeshStandardMaterial(SEAT_PALETTES.booked),
+    available: new THREE.MeshToonMaterial({ ...SEAT_PALETTES.available, gradientMap }),
+    hover: new THREE.MeshToonMaterial({ ...SEAT_PALETTES.hover, gradientMap }),
+    selected: new THREE.MeshToonMaterial({ ...SEAT_PALETTES.selected, gradientMap }),
+    myBooked: new THREE.MeshToonMaterial({ ...SEAT_PALETTES.myBooked, gradientMap }),
+    booked: new THREE.MeshToonMaterial({ ...SEAT_PALETTES.booked, gradientMap }),
   };
 
   for (const seat of seats) {

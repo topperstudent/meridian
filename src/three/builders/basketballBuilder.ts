@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { EventItem, VenueLocationOption } from '../../data/events';
 import type { SeatData } from '../../utils/bookingLogic';
+import { createAnimeToonMaterial } from '../animeMaterials';
 import {
   buildCrowdCluster,
   sampleEllipticalRingSlots,
@@ -42,14 +43,14 @@ export function buildBasketballScene(
   const arenaArea = venueChoice?.areaTag ?? event.city;
   const isLite = isSoftwareGl || qualityMode === 'eco';
 
-  const hemi = new THREE.HemisphereLight(0xfde68a, 0x070c16, 0.54);
+  const hemi = new THREE.HemisphereLight(0xfde68a, 0x0b1630, 0.78);
   root.add(hemi);
 
-  const key = new THREE.DirectionalLight(0xfff7ed, 0.94);
+  const key = new THREE.DirectionalLight(0xfff7ed, 1.15);
   key.position.set(16, 34, 20);
   root.add(key);
 
-  const fill = new THREE.DirectionalLight(0x93c5fd, 0.42);
+  const fill = new THREE.DirectionalLight(0x60a5fa, 0.56);
   fill.position.set(-18, 28, -16);
   root.add(fill);
 
@@ -60,17 +61,15 @@ export function buildBasketballScene(
   // Arena outer floor
   const floorTex = createArenaFloorTexture(maxAnisotropy);
   disposables.push(floorTex);
-  const floorMat = new THREE.MeshStandardMaterial({
+  const floorMat = createAnimeToonMaterial({
     color: 0xffffff,
     map: floorTex,
-    roughness: 0.58,
-    metalness: 0.22,
   });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(86, 76), floorMat);
   floor.rotation.x = -Math.PI / 2;
   root.add(floor);
 
-  // Glossy maple hardwood court
+  // Maple hardwood court with crisp anime lighting
   const courtTex = createBasketballCourtTexture(
     maxAnisotropy,
     match.homeColor,
@@ -78,11 +77,9 @@ export function buildBasketballScene(
     arenaName
   );
   disposables.push(courtTex);
-  const courtMat = new THREE.MeshStandardMaterial({
+  const courtMat = createAnimeToonMaterial({
     color: 0xffffff,
     map: courtTex,
-    roughness: 0.22,
-    metalness: 0.16,
   });
   const court = new THREE.Mesh(new THREE.PlaneGeometry(26.4, 15.0), courtMat);
   court.rotation.x = -Math.PI / 2;
@@ -90,18 +87,13 @@ export function buildBasketballScene(
   root.add(court);
 
   // Scorer's table & Courtside team benches along North sideline
-  const benchMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    roughness: 0.35,
-    metalness: 0.55,
-  });
+  const benchMat = createAnimeToonMaterial({ color: 0x16243d });
   const scorerTable = new THREE.Mesh(
     new THREE.BoxGeometry(5.6, 0.78, 0.85),
-    new THREE.MeshStandardMaterial({
+    createAnimeToonMaterial({
       color: 0x1e293b,
       emissive: 0xea580c,
-      emissiveIntensity: 0.35,
-      roughness: 0.3,
+      emissiveIntensity: 0.4,
     })
   );
   scorerTable.position.set(0, 0.39, -8.35);
@@ -116,10 +108,10 @@ export function buildBasketballScene(
 
     const teamStrip = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshStandardMaterial({
+      createAnimeToonMaterial({
         color: idx === 0 ? match.homeColor : match.awayColor,
         emissive: idx === 0 ? match.homeColor : match.awayColor,
-        emissiveIntensity: 0.65,
+        emissiveIntensity: 0.72,
       })
     );
     teamStrip.position.set(bx, 0.6, -7.95);
@@ -134,13 +126,12 @@ export function buildBasketballScene(
     match.awayColor
   );
   disposables.push(ledTex);
-  const ledMat = new THREE.MeshStandardMaterial({
+  const ledMat = createAnimeToonMaterial({
     color: 0xffffff,
     map: ledTex,
     emissive: 0xffffff,
     emissiveMap: ledTex,
-    emissiveIntensity: 0.78,
-    roughness: 0.26,
+    emissiveIntensity: 0.82,
   });
 
   const zRibbonGeo = new THREE.BoxGeometry(24.8, 0.66, 0.18);
@@ -157,45 +148,37 @@ export function buildBasketballScene(
   });
 
   // Basketball Stanchions, Glass Backboards, Orange Rims, Nets & Shot Clocks
-  const stanchionMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    metalness: 0.72,
-    roughness: 0.28,
-  });
-  const padMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.65 });
-  const glassMat = new THREE.MeshStandardMaterial({
+  const stanchionMat = createAnimeToonMaterial({ color: 0x24344d });
+  const padMat = createAnimeToonMaterial({ color: 0x131e33 });
+  const glassMat = createAnimeToonMaterial({
     color: 0xe0f2fe,
     transparent: true,
-    opacity: 0.42,
-    roughness: 0.1,
-    metalness: 0.25,
+    opacity: 0.44,
     side: THREE.DoubleSide,
   });
-  const frameBorderMat = new THREE.MeshStandardMaterial({
+  const frameBorderMat = createAnimeToonMaterial({
     color: 0xf8fafc,
     emissive: 0xe2e8f0,
-    emissiveIntensity: 0.35,
+    emissiveIntensity: 0.38,
   });
-  const rimMat = new THREE.MeshStandardMaterial({
+  const rimMat = createAnimeToonMaterial({
     color: 0xf97316,
     emissive: 0xea580c,
-    emissiveIntensity: 0.4,
-    metalness: 0.55,
-    roughness: 0.28,
+    emissiveIntensity: 0.48,
   });
   const netTex = createGoalNetTexture(maxAnisotropy);
   disposables.push(netTex);
   const netMat = new THREE.MeshBasicMaterial({
     map: netTex,
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.8,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
-  const shotClockMat = new THREE.MeshStandardMaterial({
+  const shotClockMat = createAnimeToonMaterial({
     color: 0x090d16,
     emissive: 0xf97316,
-    emissiveIntensity: 0.42,
+    emissiveIntensity: 0.48,
   });
 
   const basePadGeo = new THREE.BoxGeometry(1.15, 0.95, 1.0);
@@ -251,15 +234,9 @@ export function buildBasketballScene(
   });
 
   // Enclosed Indoor Arena Roof Structural Trusses & Catwalk Ring
-  const trussMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    metalness: 0.82,
-    roughness: 0.28,
-  });
-  const roofShellMat = new THREE.MeshStandardMaterial({
-    color: 0x0b1120,
-    roughness: 0.88,
-    metalness: 0.16,
+  const trussMat = createAnimeToonMaterial({ color: 0x3b4d6e });
+  const roofShellMat = createAnimeToonMaterial({
+    color: 0x0e1930,
     side: THREE.DoubleSide,
   });
 
@@ -299,18 +276,17 @@ export function buildBasketballScene(
 
   const jumbotronCore = new THREE.Mesh(
     new THREE.BoxGeometry(6.8, 3.6, 6.8),
-    new THREE.MeshStandardMaterial({ color: 0x0b101b, metalness: 0.72, roughness: 0.3 })
+    createAnimeToonMaterial({ color: 0x0e182e })
   );
   jumbotronCore.position.set(0, 10.6, 0);
   root.add(jumbotronCore);
 
-  const screenMat = new THREE.MeshStandardMaterial({
+  const screenMat = createAnimeToonMaterial({
     color: 0xffffff,
     map: scoreboardTex,
     emissive: 0xffffff,
     emissiveMap: scoreboardTex,
-    emissiveIntensity: 0.82,
-    roughness: 0.28,
+    emissiveIntensity: 0.85,
   });
   const screenSides: Array<{ pos: [number, number, number]; rotY: number }> = [
     { pos: [0, 10.6, 3.44], rotY: 0 },
@@ -326,11 +302,10 @@ export function buildBasketballScene(
     root.add(face);
   }
 
-  const jumbotronHaloMat = new THREE.MeshStandardMaterial({
+  const jumbotronHaloMat = createAnimeToonMaterial({
     color: 0xf97316,
     emissive: 0xf97316,
     emissiveIntensity: 0.95,
-    roughness: 0.24,
   });
   const haloGeo = new THREE.TorusGeometry(4.95, 0.1, 8, 36);
   [8.7, 12.5].forEach((hy) => {
@@ -350,11 +325,11 @@ export function buildBasketballScene(
     });
   });
 
-  // Volumetric 4D Spotlights
+  // Volumetric Anime Spotlights (Orange + Cyan)
   const coneMatOrange = new THREE.MeshBasicMaterial({
     color: 0xfb923c,
     transparent: true,
-    opacity: 0.04,
+    opacity: 0.045,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -362,7 +337,7 @@ export function buildBasketballScene(
   const coneMatCyan = new THREE.MeshBasicMaterial({
     color: 0x38bdf8,
     transparent: true,
-    opacity: 0.04,
+    opacity: 0.045,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -382,19 +357,14 @@ export function buildBasketballScene(
     root.add(cone);
   }
 
-  // Dense Compact Indoor Bowl Risers + Corner Wedges + Upper Gallery
-  const standMat = new THREE.MeshStandardMaterial({
-    color: 0x131b2e,
-    roughness: 0.78,
-    metalness: 0.2,
-  });
-  const fasciaMat = new THREE.MeshStandardMaterial({
+  // Anime Indoor Bowl Risers + Corner Wedges + Upper Gallery
+  const standMat = createAnimeToonMaterial({ color: 0x1a2845 });
+  const fasciaMat = createAnimeToonMaterial({
     color: 0xf97316,
     emissive: 0xea580c,
-    emissiveIntensity: 0.7,
-    roughness: 0.25,
+    emissiveIntensity: 0.72,
   });
-  const vomitoryMat = new THREE.MeshStandardMaterial({ color: 0x05080f, roughness: 0.92 });
+  const vomitoryMat = createAnimeToonMaterial({ color: 0x070d1a });
 
   const sideSteps = [
     { distZ: 10.4, y: 0.45, depth: 2.0 },
@@ -468,7 +438,6 @@ export function buildBasketballScene(
     root.add(fascia);
   });
 
-  // Corner bowl connectors for enclosed basketball arena cauldron
   [
     [18.8, 12.8, Math.PI * 0.25],
     [-18.8, 12.8, -Math.PI * 0.25],
@@ -481,7 +450,7 @@ export function buildBasketballScene(
     root.add(cornerSlab);
   });
 
-  // Dense 3,200+ Instanced Arena Shell Seats & Cheering Spectators
+  // Clean dense instanced anime arena shell seats (zero crowd characters)
   const spacing = isLite ? 0.88 : 0.64;
   const crowdSlots: CrowdSlot[] = [];
 
@@ -496,8 +465,7 @@ export function buildBasketballScene(
           y: step.y,
           spacing,
           aisleEvery: isLite ? 10 : 14,
-          seatColorHex: 0x1e3a5f,
-          occupancyBias: step.distZ > 15 ? 0.04 : 0.01,
+          seatColorHex: step.distZ > 15 ? 0x172554 : 0x1e40af,
         })
       );
     }
@@ -514,8 +482,7 @@ export function buildBasketballScene(
           y: step.y,
           spacing,
           aisleEvery: isLite ? 9 : 12,
-          seatColorHex: 0x1e3a5f,
-          occupancyBias: step.distX > 20 ? 0.04 : 0,
+          seatColorHex: step.distX > 20 ? 0x172554 : 0x1e40af,
         })
       );
     }
@@ -538,22 +505,17 @@ export function buildBasketballScene(
           endRad: endA,
           spacing: spacing * 1.05,
           aisleEvery: 12,
-          seatColorHex: 0x264b77,
-          occupancyBias: 0.04,
+          seatColorHex: 0x1e3a8a,
         })
       );
     }
   }
 
-  const homeColorHex = new THREE.Color(match.homeColor).getHex();
-  const awayColorHex = new THREE.Color(match.awayColor).getHex();
   const crowd = buildCrowdCluster({
     slots: crowdSlots,
     interactiveSeats: seats,
-    baseSeatColor: 0x1e3a5f,
-    altSeatColor: 0x0f172a,
-    teamColors: [homeColorHex, awayColorHex],
-    occupancy: 0.89,
+    baseSeatColor: 0x1e40af,
+    altSeatColor: 0x172554,
     seed: 5511 + event.id.length * 19,
   });
   crowd.setPresentationMode(presentationMode);
@@ -574,7 +536,7 @@ export function buildBasketballScene(
     seatsById,
     crowdStats: {
       totalVisualSeats: crowd.totalVisualSeats + seatMeshes.length,
-      totalSpectators: crowd.totalSpectators,
+      totalSpectators: 0,
     },
     setPresentationMode: (mode) => crowd.setPresentationMode(mode),
     presets: {
@@ -589,11 +551,11 @@ export function buildBasketballScene(
     },
     animate: (elapsedSec: number) => {
       const wave = 0.5 + 0.5 * Math.sin(elapsedSec * 2.1);
-      fasciaMat.emissiveIntensity = 0.42 + wave * 0.28;
+      fasciaMat.emissiveIntensity = 0.52 + wave * 0.28;
       jumbotronHaloMat.emissiveIntensity = 0.85 + Math.sin(elapsedSec * 2.8) * 0.28;
       courtPulseLight.intensity = 15 + Math.sin(elapsedSec * 1.7) * 2.5;
-      coneMatOrange.opacity = 0.025 + wave * 0.016;
-      coneMatCyan.opacity = 0.04 - wave * 0.015;
+      coneMatOrange.opacity = 0.032 + wave * 0.018;
+      coneMatCyan.opacity = 0.048 - wave * 0.016;
     },
     dispose: () => {
       disposables.forEach((d) => d.dispose());

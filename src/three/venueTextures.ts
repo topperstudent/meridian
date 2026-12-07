@@ -266,42 +266,204 @@ export function createCricketOutfieldTexture(maxAnisotropy: number): THREE.Canva
 }
 
 export function createDaylightSkyTexture(): THREE.CanvasTexture {
-  const w = 1024;
-  const h = 512;
+  const w = 1536;
+  const h = 768;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
   const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, '#1d8ce0');
-  grad.addColorStop(0.45, '#59b5f7');
-  grad.addColorStop(0.85, '#bae6fd');
-  grad.addColorStop(1, '#e0f2fe');
+  grad.addColorStop(0, '#0a52b8');
+  grad.addColorStop(0.28, '#1777de');
+  grad.addColorStop(0.58, '#46a8f5');
+  grad.addColorStop(0.84, '#95d6ff');
+  grad.addColorStop(1, '#d9f2ff');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Soft sunlit cumulus cloud bands
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-  const clouds = [
-    [130, 140, 72, 28],
-    [175, 134, 64, 34],
-    [225, 145, 56, 24],
-    [470, 118, 92, 32],
-    [525, 108, 78, 38],
-    [575, 122, 68, 26],
-    [820, 148, 84, 30],
-    [875, 138, 72, 34],
-    [920, 150, 56, 22],
-  ];
-  for (const [cx, cy, rx, ry] of clouds) {
+  // Crisp cel-shaded anime cumulus cloud clusters with flat bases & cool shadow undersides
+  const drawAnimeCloud = (cx: number, cy: number, scale: number) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+
+    // Cool periwinkle shadow belly
+    ctx.fillStyle = '#c4daf7';
     ctx.beginPath();
-    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.roundRect(-125, 4, 250, 32, 16);
     ctx.fill();
+
+    // Main bright sunlit white puffs
+    ctx.fillStyle = '#ffffff';
+    const puffs: Array<[number, number, number, number]> = [
+      [-86, 4, 48, 34],
+      [-34, -18, 58, 46],
+      [24, -28, 66, 54],
+      [78, -6, 50, 38],
+      [110, 10, 34, 24],
+    ];
+    for (const [px, py, rx, ry] of puffs) {
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Sharp flat cloud base cutout
+    ctx.fillStyle = '#dbeafe';
+    ctx.beginPath();
+    ctx.roundRect(-128, 16, 256, 22, 11);
+    ctx.fill();
+
+    ctx.restore();
+  };
+
+  drawAnimeCloud(190, 290, 1.05);
+  drawAnimeCloud(520, 245, 1.25);
+  drawAnimeCloud(880, 275, 0.95);
+  drawAnimeCloud(1220, 235, 1.32);
+  drawAnimeCloud(1460, 300, 0.85);
+  drawAnimeCloud(360, 345, 0.72);
+  drawAnimeCloud(1030, 335, 0.78);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createNightAnimeSkyTexture(): THREE.CanvasTexture {
+  const w = 1536;
+  const h = 768;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, '#050b1c');
+  grad.addColorStop(0.32, '#0b1a3b');
+  grad.addColorStop(0.65, '#153468');
+  grad.addColorStop(0.88, '#235391');
+  grad.addColorStop(1, '#316cb2');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Diagonal anime Milky Way glow band
+  ctx.save();
+  ctx.translate(w * 0.52, h * 0.28);
+  ctx.rotate(-0.42);
+  const mw = ctx.createLinearGradient(0, -90, 0, 90);
+  mw.addColorStop(0, 'rgba(96, 165, 250, 0)');
+  mw.addColorStop(0.5, 'rgba(147, 197, 253, 0.2)');
+  mw.addColorStop(1, 'rgba(96, 165, 250, 0)');
+  ctx.fillStyle = mw;
+  ctx.fillRect(-w, -90, w * 2, 180);
+  ctx.restore();
+
+  // Crisp deterministic starry field
+  let seed = 48271;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < 420; i++) {
+    const sx = rand() * w;
+    const sy = rand() * (h * 0.72);
+    const r = rand() < 0.14 ? 2.1 : rand() < 0.4 ? 1.4 : 0.9;
+    ctx.fillStyle = rand() < 0.25 ? 'rgba(254, 240, 138, 0.88)' : 'rgba(224, 242, 254, 0.92)';
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Rim-lit dark indigo anime clouds near stadium horizon
+  const drawNightCloud = (cx: number, cy: number, scale: number) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+
+    ctx.fillStyle = 'rgba(191, 219, 254, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(0, -10, 96, 36, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(-55, 2, 58, 26, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(58, 0, 62, 28, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#122243';
+    ctx.beginPath();
+    ctx.ellipse(0, -4, 92, 34, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(-52, 6, 56, 24, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(56, 4, 60, 26, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  drawNightCloud(240, 320, 1.15);
+  drawNightCloud(620, 290, 0.95);
+  drawNightCloud(960, 325, 1.2);
+  drawNightCloud(1320, 295, 1.05);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createRunningTrackRingTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const cx = size / 2;
+  const cy = size / 2;
+
+  ctx.fillStyle = '#e05319';
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle concentric terracotta anime track tonal bands + crisp white lanes
+  const bands = [
+    { r: 500, w: 22, color: '#d64812' },
+    { r: 480, w: 20, color: '#e65b1f' },
+    { r: 460, w: 20, color: '#dc4e16' },
+    { r: 440, w: 20, color: '#e65b1f' },
+  ];
+  for (const b of bands) {
+    ctx.strokeStyle = b.color;
+    ctx.lineWidth = b.w;
+    ctx.beginPath();
+    ctx.arc(cx, cy, b.r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+  ctx.lineWidth = 3.5;
+  for (const r of [436, 454, 472, 490, 508]) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Subtle lane tick marks around track oval
+  ctx.lineWidth = 2.5;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * 436, cy + Math.sin(a) * 436);
+    ctx.lineTo(cx + Math.cos(a) * 508, cy + Math.sin(a) * 508);
+    ctx.stroke();
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
   return tex;
 }
 

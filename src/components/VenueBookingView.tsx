@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Grid2x2,
@@ -36,6 +36,7 @@ interface VenueBookingViewProps {
   bookedSeatIds: string[];
   myBookedSeatIds?: string[];
   customerRawPhone?: string;
+  customerToken?: string | null;
   onChangeShowtime: (showtime: string) => void;
   onBack: () => void;
   onWatchMovieClip?: (event: EventItem) => void;
@@ -51,6 +52,7 @@ export default function VenueBookingView({
   bookedSeatIds,
   myBookedSeatIds = [],
   customerRawPhone = '',
+  customerToken = null,
   onChangeShowtime,
   onBack,
   onWatchMovieClip,
@@ -63,7 +65,6 @@ export default function VenueBookingView({
   const [cloudBookedIds, setCloudBookedIds] = useState<string[]>([]);
   const [sessionMyBookedIds, setSessionMyBookedIds] = useState<string[]>([]);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
-  const [presentationMode, setPresentationMode] = useState<'crowd' | 'seats'>('crowd');
   const [qualityMode, setQualityMode] = useState<'hd' | 'eco'>('hd');
   const [sceneReady, setSceneReady] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
@@ -84,36 +85,56 @@ export default function VenueBookingView({
 
   const slotKey = `${event.id}::${venueChoice.id}::${showtime}`;
 
-  const refreshServerBookedSeats = () => {
+  const refreshServerBookedSeats = useCallback(() => {
+    const headers: Record<string, string> = {};
+    if (customerToken) {
+      headers.Authorization = `Bearer ${customerToken}`;
+    }
     fetch(
       `/api/slots/${encodeURIComponent(event.id)}/${encodeURIComponent(
         venueChoice.id
-      )}/booked?showtime=${encodeURIComponent(showtime)}`
+      )}/booked?showtime=${encodeURIComponent(showtime)}`,
+      { headers }
     )
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.ok && Array.isArray(data.seatIds)) {
           setServerBookedIds(data.seatIds);
+          if (customerToken && Array.isArray(data.mySeatIds)) {
+            setSessionMyBookedIds(data.mySeatIds);
+          }
         }
       })
       .catch(() => {});
-  };
+  }, [event.id, venueChoice.id, showtime, customerToken]);
+
+  useEffect(() => {
+    setSessionMyBookedIds([]);
+  }, [slotKey]);
 
   useEffect(() => {
     let active = true;
     setServerBookedIds([]);
     setCloudBookedIds([]);
-    setSessionMyBookedIds([]);
+
+    const headers: Record<string, string> = {};
+    if (customerToken) {
+      headers.Authorization = `Bearer ${customerToken}`;
+    }
 
     fetch(
       `/api/slots/${encodeURIComponent(event.id)}/${encodeURIComponent(
         venueChoice.id
-      )}/booked?showtime=${encodeURIComponent(showtime)}`
+      )}/booked?showtime=${encodeURIComponent(showtime)}`,
+      { headers }
     )
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (active && data?.ok && Array.isArray(data.seatIds)) {
           setServerBookedIds(data.seatIds);
+          if (customerToken && Array.isArray(data.mySeatIds)) {
+            setSessionMyBookedIds(data.mySeatIds);
+          }
         }
       })
       .catch(() => {});
@@ -139,6 +160,9 @@ export default function VenueBookingView({
           const parsed = JSON.parse((ev as MessageEvent).data) as { seatIds?: string[] };
           if (active && Array.isArray(parsed.seatIds)) {
             setServerBookedIds(parsed.seatIds);
+            if (customerToken) {
+              refreshServerBookedSeats();
+            }
           }
         } catch {
           // ignore malformed SSE chunk
@@ -151,7 +175,7 @@ export default function VenueBookingView({
       unsubscribeCloud();
       eventSource?.close();
     };
-  }, [event.id, venueChoice.id, showtime, slotKey]);
+  }, [event.id, venueChoice.id, showtime, slotKey, customerToken, refreshServerBookedSeats]);
 
   const myBookedSet = useMemo(
     () => new Set([...myBookedSeatIds, ...sessionMyBookedIds]),
@@ -374,7 +398,6 @@ export default function VenueBookingView({
           seats={displaySeats}
           cameraCommand={cameraCommand}
           qualityMode={qualityMode}
-          presentationMode={presentationMode}
           onToggleSeat={handleToggleSeat}
           onUserOrbit={() => {
             setActivePreset(null);
@@ -509,11 +532,7 @@ export default function VenueBookingView({
           overviewLabel={camLabels.overview}
           frontLabel={camLabels.front}
           sightlineLabel={camLabels.sightline}
-          presentationMode={presentationMode}
           qualityMode={qualityMode}
-          onTogglePresentationMode={() =>
-            setPresentationMode((m) => (m === 'crowd' ? 'seats' : 'crowd'))
-          }
           onToggleQualityMode={() => setQualityMode((q) => (q === 'hd' ? 'eco' : 'hd'))}
           onPreset={(mode, tierKey) => handleCameraPreset(mode, tierKey)}
           onLeaveSeat={handleLeaveSeat}
@@ -555,11 +574,7 @@ export default function VenueBookingView({
         pricing={pricing}
         primaryCtaClass={primaryCtaClass}
         mobileSheetOpen={mobileSheetOpen}
-        presentationMode={presentationMode}
         qualityMode={qualityMode}
-        onTogglePresentationMode={() =>
-          setPresentationMode((m) => (m === 'crowd' ? 'seats' : 'crowd'))
-        }
         onToggleQualityMode={() => setQualityMode((q) => (q === 'hd' ? 'eco' : 'hd'))}
         onToggleSheet={() => setMobileSheetOpen((v) => !v)}
         onCloseSheet={() => setMobileSheetOpen(false)}
@@ -599,6 +614,9 @@ export default function VenueBookingView({
             onCancelBooking={async (b) => {
               const res = await onCancelBooking(b);
               if (res.ok) {
+                const cancelledIds = new Set(b.seats.map((s) => s.id));
+                setSessionMyBookedIds((prev) => prev.filter((id) => !cancelledIds.has(id)));
+                setServerBookedIds((prev) => prev.filter((id) => !cancelledIds.has(id)));
                 setIssuedTicket((prev) =>
                   prev && prev.bookingId === b.bookingId
                     ? { ...prev, paymentStatus: 'cancelled' }

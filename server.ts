@@ -259,7 +259,19 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
       String(venueId),
       showtime
     );
-    res.json({ ok: true, seatIds });
+    let mySeatIds: string[] = [];
+    if (typeof req.headers.authorization === 'string' && req.headers.authorization.length > 0) {
+      const check = securityService.verifyCustomerAuthHeader(req.headers.authorization);
+      if (check.valid && check.phoneHash) {
+        mySeatIds = securityService.getCustomerSlotBookedSeatIds(
+          String(eventId),
+          String(venueId),
+          showtime,
+          check.phoneHash
+        );
+      }
+    }
+    res.json({ ok: true, seatIds, mySeatIds });
   });
 
   app.get('/api/slots/:eventId/:venueId/stream', (req: Request, res: Response) => {

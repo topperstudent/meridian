@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { EventItem, VenueLocationOption } from '../../data/events';
 import type { SeatData } from '../../utils/bookingLogic';
+import { createAnimeToonMaterial } from '../animeMaterials';
 import {
   buildCrowdCluster,
   sampleEllipticalRingSlots,
@@ -11,6 +12,7 @@ import {
   createCricketOutfieldTexture,
   createDaylightSkyTexture,
   createMatchScoreboardTexture,
+  createRunningTrackRingTexture,
 } from '../venueTextures';
 import type { BuiltVenueScene } from '../venueBuilders';
 
@@ -42,23 +44,23 @@ export function buildCricketScene(
   const groundArea = venueChoice?.areaTag ?? event.city;
   const isLite = isSoftwareGl || qualityMode === 'eco';
 
-  // Crisp daylight illumination (matches bright open-sky cricket oval reference)
-  const hemi = new THREE.HemisphereLight(0xdbeafe, 0x15803d, 0.84);
+  // Crisp anime daylight illumination matching Makoto Shinkai sunlit stadium reference
+  const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x16a34a, 0.95);
   root.add(hemi);
 
-  const sun = new THREE.DirectionalLight(0xfffbeb, 1.42);
-  sun.position.set(24, 52, 22);
+  const sun = new THREE.DirectionalLight(0xfffef0, 1.48);
+  sun.position.set(24, 54, 22);
   root.add(sun);
 
-  const skyBounce = new THREE.DirectionalLight(0x93c5fd, 0.46);
+  const skyBounce = new THREE.DirectionalLight(0x7dd3fc, 0.56);
   skyBounce.position.set(-22, 30, -24);
   root.add(skyBounce);
 
-  // Open-top daylight sky dome with soft cumulus clouds
+  // Open-top anime daylight sky dome with layered cel cumulus clouds
   const skyTex = createDaylightSkyTexture();
   disposables.push(skyTex);
   const skyDome = new THREE.Mesh(
-    new THREE.SphereGeometry(120, 28, 16),
+    new THREE.SphereGeometry(128, 32, 18),
     new THREE.MeshBasicMaterial({
       map: skyTex,
       side: THREE.BackSide,
@@ -68,40 +70,50 @@ export function buildCricketScene(
   root.add(skyDome);
 
   // Outer concourse oval apron
-  const apronMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    roughness: 0.86,
-    metalness: 0.12,
-  });
+  const apronMat = createAnimeToonMaterial({ color: 0x1e3357 });
   const apron = new THREE.Mesh(new THREE.CircleGeometry(42, 64), apronMat);
   apron.rotation.x = -Math.PI / 2;
   apron.scale.set(CRICKET_OVAL_SCALE_X, CRICKET_OVAL_SCALE_Z, 1);
   root.add(apron);
 
-  // True Oval radial-mowed emerald outfield + 30-yard oval + 22-yard center pitch
+  // Vibrant terracotta anime running track perimeter surrounding the oval turf
+  const trackTex = createRunningTrackRingTexture(maxAnisotropy);
+  disposables.push(trackTex);
+  const trackRing = new THREE.Mesh(
+    new THREE.RingGeometry(18.1, 21.55, 72),
+    createAnimeToonMaterial({
+      color: 0xffffff,
+      map: trackTex,
+      side: THREE.DoubleSide,
+    })
+  );
+  trackRing.rotation.x = -Math.PI / 2;
+  trackRing.scale.set(CRICKET_OVAL_SCALE_X, CRICKET_OVAL_SCALE_Z, 1);
+  trackRing.position.y = 0.03;
+  root.add(trackRing);
+
+  // Crisp radial-mowed emerald outfield + 30-yard oval + 22-yard center pitch
   const outfieldTex = createCricketOutfieldTexture(maxAnisotropy);
   disposables.push(outfieldTex);
   const outfield = new THREE.Mesh(
-    new THREE.CircleGeometry(21.4, 72),
-    new THREE.MeshStandardMaterial({
+    new THREE.CircleGeometry(18.2, 72),
+    createAnimeToonMaterial({
       color: 0xffffff,
       map: outfieldTex,
-      roughness: 0.82,
-      metalness: 0.03,
     })
   );
   outfield.rotation.x = -Math.PI / 2;
   outfield.scale.set(CRICKET_OVAL_SCALE_X, CRICKET_OVAL_SCALE_Z, 1);
-  outfield.position.y = 0.04;
+  outfield.position.y = 0.045;
   root.add(outfield);
 
   // 3D White Oval Boundary Cushion Rope
   const boundaryPad = new THREE.Mesh(
-    new THREE.TorusGeometry(20.7, 0.18, 8, 72),
-    new THREE.MeshStandardMaterial({
+    new THREE.TorusGeometry(17.7, 0.17, 8, 72),
+    createAnimeToonMaterial({
       color: 0xf8fafc,
-      roughness: 0.4,
-      metalness: 0.1,
+      emissive: 0xe2e8f0,
+      emissiveIntensity: 0.25,
     })
   );
   boundaryPad.rotation.x = Math.PI / 2;
@@ -110,8 +122,8 @@ export function buildCricketScene(
   root.add(boundaryPad);
 
   // 3D Wooden Stumps + Bails at both ends of center pitch
-  const stumpMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.35 });
-  const bailMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.3 });
+  const stumpMat = createAnimeToonMaterial({ color: 0xfef3c7 });
+  const bailMat = createAnimeToonMaterial({ color: 0xf59e0b });
   const stumpGeo = new THREE.CylinderGeometry(0.028, 0.03, 0.42, 6);
   const bailGeo = new THREE.BoxGeometry(0.32, 0.03, 0.03);
   [-1.85, 1.85].forEach((pz) => {
@@ -125,29 +137,21 @@ export function buildCricketScene(
     root.add(bails);
   });
 
-  // 360° Stepped Oval Bowl matching Reference 4 + interactive rings
-  const deckMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    roughness: 0.84,
-    metalness: 0.14,
+  // 360° Anime Royal-Blue & Slate Stepped Oval Bowl + Cantilever Canopy
+  const deckMat = createAnimeToonMaterial({
+    color: 0x28436e,
     side: THREE.DoubleSide,
   });
-  const riserMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    roughness: 0.78,
-    metalness: 0.22,
+  const riserMat = createAnimeToonMaterial({
+    color: 0x1c3154,
     side: THREE.DoubleSide,
   });
-  const ribbonMat = new THREE.MeshStandardMaterial({
-    color: 0xe2e8f0,
+  const ribbonMat = createAnimeToonMaterial({
+    color: 0xe0f2fe,
     emissive: 0x38bdf8,
-    emissiveIntensity: 0.32,
-    roughness: 0.35,
+    emissiveIntensity: 0.42,
   });
-  const vomitoryMat = new THREE.MeshStandardMaterial({
-    color: 0x090d16,
-    roughness: 0.92,
-  });
+  const vomitoryMat = createAnimeToonMaterial({ color: 0x091326 });
 
   const bowlTiers = [
     { inner: 21.5, outer: 24.0, y: 1.14, riserH: 1.15 },
@@ -174,7 +178,6 @@ export function buildCricketScene(
     root.add(riser);
   }
 
-  // Mid-tier concrete facade fascia + outer oval stadium wall
   const midRibbon = new THREE.Mesh(
     new THREE.CylinderGeometry(28.44, 28.44, 0.44, 64, 1, true),
     ribbonMat
@@ -191,7 +194,7 @@ export function buildCricketScene(
   outerShell.position.y = 7.4;
   root.add(outerShell);
 
-  // Recessed Vomitory Tunnel Portals around upper/mid concrete gallery
+  // Recessed Vomitory Tunnel Portals around mid concrete gallery
   const vomGeo = new THREE.BoxGeometry(1.4, 1.35, 0.8);
   const portalCount = 24;
   for (let i = 0; i < portalCount; i++) {
@@ -204,19 +207,15 @@ export function buildCricketScene(
     root.add(portal);
   }
 
-  // Open-top cantilevered radial steel lattice sky canopy (matches Reference 4)
-  const steelMat = new THREE.MeshStandardMaterial({
-    color: 0x475569,
-    metalness: 0.82,
-    roughness: 0.28,
+  // Open-top cantilevered anime ribbed canopy + 4 floodlight masts rising above rim
+  const steelMat = createAnimeToonMaterial({
+    color: 0x334155,
     side: THREE.DoubleSide,
   });
-  const canopyShadeMat = new THREE.MeshStandardMaterial({
+  const canopyShadeMat = createAnimeToonMaterial({
     color: 0xdbeafe,
     transparent: true,
-    opacity: 0.22,
-    roughness: 0.25,
-    metalness: 0.55,
+    opacity: 0.36,
     side: THREE.DoubleSide,
   });
 
@@ -234,7 +233,7 @@ export function buildCricketScene(
     root.add(purlin);
   });
 
-  const radialBeamGeo = new THREE.BoxGeometry(0.18, 0.26, 14.2);
+  const radialBeamGeo = new THREE.BoxGeometry(0.2, 0.28, 14.2);
   const beamCount = 40;
   for (let i = 0; i < beamCount; i++) {
     const angle = (i / beamCount) * Math.PI * 2;
@@ -249,6 +248,29 @@ export function buildCricketScene(
     root.add(beam);
   }
 
+  // Tall daylight floodlight masts rising above canopy perimeter (matching daylight anime reference)
+  const mastPoleGeo = new THREE.CylinderGeometry(0.28, 0.42, 9.2, 8);
+  const mastHeadGeo = new THREE.BoxGeometry(3.8, 2.0, 0.38);
+  const mastLampMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+  [0.65, 2.49, 3.79, 5.63].forEach((theta) => {
+    const rMast = 37.8;
+    const mx = Math.sin(theta) * rMast * CRICKET_OVAL_SCALE_X;
+    const mz = Math.cos(theta) * rMast * CRICKET_OVAL_SCALE_Z;
+    const pole = new THREE.Mesh(mastPoleGeo, steelMat);
+    pole.position.set(mx, 19.2, mz);
+    root.add(pole);
+
+    const headFrame = new THREE.Mesh(mastHeadGeo, steelMat);
+    headFrame.position.set(mx, 24.0, mz);
+    headFrame.lookAt(0, 2, 0);
+    root.add(headFrame);
+
+    const lampFace = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.65), mastLampMat);
+    lampFace.position.set(mx * 0.992, 24.0, mz * 0.992);
+    lampFace.lookAt(0, 2, 0);
+    root.add(lampFace);
+  });
+
   // Dual suspended match scoreboards along the inner steel canopy ring
   const scoreboardTex = createMatchScoreboardTexture(maxAnisotropy, {
     competition: match.competition,
@@ -261,19 +283,14 @@ export function buildCricketScene(
   });
   disposables.push(scoreboardTex);
 
-  const boardMat = new THREE.MeshStandardMaterial({
+  const boardMat = createAnimeToonMaterial({
     color: 0xffffff,
     map: scoreboardTex,
     emissive: 0xffffff,
     emissiveMap: scoreboardTex,
-    emissiveIntensity: 0.62,
-    roughness: 0.3,
+    emissiveIntensity: 0.72,
   });
-  const housingMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    metalness: 0.72,
-    roughness: 0.32,
-  });
+  const housingMat = createAnimeToonMaterial({ color: 0x0f172a });
 
   [-0.58, 0.58].forEach((theta) => {
     const rBoard = 24.4;
@@ -290,22 +307,22 @@ export function buildCricketScene(
     root.add(screen);
   });
 
-  // Dense 360° Oval Stadium Shell Seats & Daylight Crowd Spectators (4,800+ seats)
+  // Dense 360° Royal-Blue Anime Oval Stadium Seats (zero crowd figures)
   const spacing = isLite ? 0.96 : 0.68;
   const ovalRows = [
-    { r: 22.1, y: 1.14, color: 0x1e3a5f, occ: 0.04 },
-    { r: 23.1, y: 1.55, color: 0x1e3a5f, occ: 0.02 },
-    { r: 24.4, y: 2.34, color: 0x264b77, occ: 0.02 },
-    { r: 25.4, y: 2.75, color: 0x264b77, occ: 0.03 },
-    { r: 26.6, y: 3.54, color: 0x1e3a5f, occ: 0.02 },
-    { r: 27.6, y: 3.95, color: 0x1e3a5f, occ: 0.02 },
-    { r: 29.5, y: 6.09, color: 0x334155, occ: 0.05 },
-    { r: 30.8, y: 6.55, color: 0x334155, occ: 0.04 },
-    { r: 32.1, y: 7.02, color: 0x334155, occ: 0.04 },
-    { r: 33.4, y: 7.49, color: 0x1e293b, occ: 0.03 },
-    { r: 34.7, y: 7.95, color: 0x1e293b, occ: 0.02 },
-    { r: 36.2, y: 8.9, color: 0x334155, occ: 0.05 },
-    { r: 37.5, y: 9.38, color: 0x334155, occ: 0.03 },
+    { r: 22.1, y: 1.14, color: 0x1d4ed8 },
+    { r: 23.1, y: 1.55, color: 0x1d4ed8 },
+    { r: 24.4, y: 2.34, color: 0x2563eb },
+    { r: 25.4, y: 2.75, color: 0x2563eb },
+    { r: 26.6, y: 3.54, color: 0x1d4ed8 },
+    { r: 27.6, y: 3.95, color: 0x1d4ed8 },
+    { r: 29.5, y: 6.09, color: 0x1e40af },
+    { r: 30.8, y: 6.55, color: 0x1e40af },
+    { r: 32.1, y: 7.02, color: 0x1e3a8a },
+    { r: 33.4, y: 7.49, color: 0x1e3a8a },
+    { r: 34.7, y: 7.95, color: 0x172554 },
+    { r: 36.2, y: 8.9, color: 0x1e40af },
+    { r: 37.5, y: 9.38, color: 0x172554 },
   ];
 
   const crowdSlots: CrowdSlot[] = [];
@@ -318,20 +335,15 @@ export function buildCricketScene(
         spacing,
         aisleEvery: isLite ? 12 : 16,
         seatColorHex: row.color,
-        occupancyBias: row.occ,
       })
     );
   }
 
-  const homeColorHex = new THREE.Color(match.homeColor).getHex();
-  const awayColorHex = new THREE.Color(match.awayColor).getHex();
   const crowd = buildCrowdCluster({
     slots: crowdSlots,
     interactiveSeats: seats,
-    baseSeatColor: 0x1e3a5f,
-    altSeatColor: 0x334155,
-    teamColors: [homeColorHex, awayColorHex],
-    occupancy: 0.87,
+    baseSeatColor: 0x1d4ed8,
+    altSeatColor: 0x1e3a8a,
     seed: 9817 + event.id.length * 37,
   });
   crowd.setPresentationMode(presentationMode);
@@ -352,7 +364,7 @@ export function buildCricketScene(
     seatsById,
     crowdStats: {
       totalVisualSeats: crowd.totalVisualSeats + seatMeshes.length,
-      totalSpectators: crowd.totalSpectators,
+      totalSpectators: 0,
     },
     setPresentationMode: (mode) => crowd.setPresentationMode(mode),
     presets: {
