@@ -23,7 +23,7 @@ import {
   SandboxPayPanel,
 } from './checkout/CheckoutStatusPanels';
 import CheckoutSummaryCard from './checkout/CheckoutSummaryCard';
-import PaymentOptionsPanel from './checkout/PaymentOptionsPanel';
+import PaymentOptionsPanel, { PaymentOptionsFooter } from './checkout/PaymentOptionsPanel';
 
 export type PaymentMethod = PaymentMethodType;
 
@@ -48,6 +48,7 @@ interface ActiveOrderState {
   amountPaise: number;
   lockId: string;
   expiresAt: number;
+  seats: SeatData[];
   serverPricing: PricingResult;
 }
 
@@ -131,12 +132,13 @@ export default function SecureCheckoutModal({
   }, [activeOrder, step, onSlotRefreshNeeded]);
 
   const handleCloseSafe = useCallback(async () => {
+    if (busy) return;
     if (activeOrder?.lockId) {
       await releaseActiveLock(activeOrder.lockId);
       setActiveOrder(null);
     }
     onClose();
-  }, [activeOrder?.lockId, releaseActiveLock, onClose]);
+  }, [busy, activeOrder?.lockId, releaseActiveLock, onClose]);
 
   const handleDialogEscape = useCallback(() => {
     if (!busy) void handleCloseSafe();
@@ -152,6 +154,7 @@ export default function SecureCheckoutModal({
   if (!isOpen) return null;
 
   const venueShortName = venueChoice.name.split('·')[0].trim();
+  const displaySeats = activeOrder?.seats ?? selectedSeats;
   const displayPricing = activeOrder?.serverPricing ?? pricing;
 
   const runLiveValidation = (next = { fullName, mobile: phone, email }) => {
@@ -228,7 +231,7 @@ export default function SecureCheckoutModal({
       amount: orderState.amountPaise,
       currency: 'INR',
       name: 'Meridian Tickets (TEST MODE)',
-      description: `${event.title} · ${selectedSeats.map((s) => s.id).join(', ')}`,
+      description: `${event.title} · ${orderState.seats.map((s) => s.id).join(', ')}`,
       order_id: orderState.orderId,
       prefill: {
         name: normalizedCustomer.fullName,
@@ -358,6 +361,7 @@ export default function SecureCheckoutModal({
         amountPaise: orderRes.data.amountPaise,
         lockId: orderRes.data.lockId,
         expiresAt: orderRes.data.expiresAt ?? Date.now() + 5 * 60 * 1000,
+        seats: selectedSeats,
         serverPricing: orderRes.data.pricing ?? pricing,
       };
 
@@ -530,14 +534,25 @@ export default function SecureCheckoutModal({
             </div>
             <button
               type="button"
+              disabled={busy}
               onClick={handleCloseSafe}
               aria-label="Close checkout"
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/8 text-slate-200 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/8 text-slate-200 hover:bg-white/15 hover:text-white disabled:opacity-50 transition-colors cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
+
+        {errorMsg && (
+          <div
+            role="alert"
+            data-testid="checkout-error"
+            className="mx-4 mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800 sm:mx-6"
+          >
+            {errorMsg}
+          </div>
+        )}
 
         <div className="light-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           {step !== 'payment_options' && (
@@ -545,21 +560,11 @@ export default function SecureCheckoutModal({
               event={event}
               venueChoice={venueChoice}
               showtime={showtime}
-              selectedSeats={selectedSeats}
+              selectedSeats={displaySeats}
               displayPricing={displayPricing}
               hasActiveOrder={Boolean(activeOrder)}
               remainingSeconds={remainingSeconds}
             />
-          )}
-
-          {errorMsg && (
-            <div
-              role="alert"
-              data-testid="checkout-error"
-              className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
-            >
-              {errorMsg}
-            </div>
           )}
 
           {step === 'details' && (
@@ -594,8 +599,7 @@ export default function SecureCheckoutModal({
               customerName={fullName.trim() || 'Guest'}
               selectedMethod={selectedMethod}
               selectedSubLabel={selectedMethodSubLabel}
-              displayPricing={displayPricing}
-              seatCount={selectedSeats.length}
+              seatCount={displaySeats.length}
               busy={busy}
               onSelectMethod={(method, subLabel) => {
                 setSelectedMethod(method);
@@ -605,7 +609,6 @@ export default function SecureCheckoutModal({
                 setErrorMsg(null);
                 setStep('details');
               }}
-              onContinueAndPay={() => void handleContinueAndPay()}
             />
           )}
 
@@ -626,7 +629,13 @@ export default function SecureCheckoutModal({
           {step === 'offline_demo' && <CheckoutOfflineDemoPanel />}
         </div>
 
-        {step !== 'payment_options' && (
+        {step === 'payment_options' ? (
+          <PaymentOptionsFooter
+            displayPricing={displayPricing}
+            busy={busy}
+            onContinueAndPay={() => void handleContinueAndPay()}
+          />
+        ) : (
           <div className="flex gap-2 border-t border-slate-200 bg-slate-50 px-4 pt-3.5 pb-safe sm:gap-2.5 sm:px-6 sm:pb-4">
             {step === 'details' && (
               <>

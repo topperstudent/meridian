@@ -39,6 +39,19 @@ export interface PricingResult {
 
 export type BookingPaymentStatus = 'paid_test' | 'demo' | 'cancelled' | 'redeemed';
 
+export type EmailDeliveryStatus = 'sent' | 'not_configured' | 'failed';
+
+export type EmailProviderName = 'resend' | 'smtp' | 'webhook' | 'custom';
+
+export interface EmailDeliveryInfo {
+  status: EmailDeliveryStatus;
+  maskedEmail?: string;
+  provider?: EmailProviderName;
+  sentAt?: string;
+  messageId?: string;
+  error?: string;
+}
+
 export type PaymentMethodType =
   | 'upi'
   | 'card'
@@ -69,10 +82,23 @@ export interface ConfirmedBooking {
   paymentStatus?: BookingPaymentStatus;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
+  emailDelivery?: EmailDeliveryInfo;
   isDemo?: boolean;
   cancelledAt?: string;
   redeemedAt?: string;
   createdAt: string;
+}
+
+export function maskEmailAddress(rawEmail?: string): string {
+  if (typeof rawEmail !== 'string') return '';
+  const clean = rawEmail.trim().toLowerCase();
+  const atIndex = clean.indexOf('@');
+  if (atIndex <= 0) return '';
+  const local = clean.slice(0, atIndex);
+  const domain = clean.slice(atIndex + 1);
+  if (!domain) return '';
+  const visible = local.length >= 2 ? local.slice(0, 2) : local.slice(0, 1);
+  return `${visible}***@${domain}`;
 }
 
 export interface CustomerDetailsInput {

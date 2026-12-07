@@ -353,7 +353,7 @@ export function buildBasketballScene(
     );
     cone.position.set(sx * 0.56, 7.6, sz * 0.56);
     cone.lookAt(0, 0.1, 0);
-    cone.rotateX(Math.PI / 2);
+    cone.rotateX(-Math.PI / 2);
     root.add(cone);
   }
 

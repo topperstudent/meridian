@@ -8,6 +8,7 @@ interface MyBookingsModalProps {
   isOpen: boolean;
   bookings: ConfirmedBooking[];
   customerMaskedPhone: string | null;
+  customerToken?: string | null;
   onOpenCustomerLogin: () => void;
   onBookingUpdated: (updated: ConfirmedBooking) => void;
   onCancelBooking: (booking: ConfirmedBooking) => Promise<{ ok: boolean; error?: string }>;
@@ -32,6 +33,7 @@ export default function MyBookingsModal({
   isOpen,
   bookings,
   customerMaskedPhone,
+  customerToken,
   onOpenCustomerLogin,
   onBookingUpdated,
   onCancelBooking,
@@ -57,6 +59,7 @@ export default function MyBookingsModal({
     return (
       <TicketPassModal
         booking={selectedTicket}
+        customerToken={customerToken}
         onBookingUpdated={onBookingUpdated}
         onCancelBooking={onCancelBooking}
         onClose={() => setSelectedBookingId(null)}

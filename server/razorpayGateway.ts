@@ -123,6 +123,7 @@ export interface RazorpayWebhookResult {
   handled?: boolean;
   event?: string;
   booking?: ConfirmedBooking;
+  idempotentReplay?: boolean;
   slotKey?: string;
   error?: string;
 }

@@ -1,4 +1,5 @@
 import type { Express, NextFunction, Request, Response } from 'express';
+import { resolvePublicOrigin, type TicketEmailService } from '../emailService.ts';
 import { getRequestClientIp } from '../rateLimit.ts';
 import type { BookingSecurityService } from '../security.ts';
 import {
@@ -21,13 +22,21 @@ function isPlainObject(val: unknown): val is Record<string, unknown> {
 export function registerBookingRoutes(params: {
   app: Express;
   securityService: BookingSecurityService;
+  ticketEmailService: TicketEmailService;
   otpRateLimit: RateLimitMw;
   bookingRateLimit: RateLimitMw;
   qrRateLimit: RateLimitMw;
   broadcastSlotBookedSeats: (eventId: string, venueId: string, showtime: string) => void;
 }): void {
-  const { app, securityService, otpRateLimit, bookingRateLimit, qrRateLimit, broadcastSlotBookedSeats } =
-    params;
+  const {
+    app,
+    securityService,
+    ticketEmailService,
+    otpRateLimit,
+    bookingRateLimit,
+    qrRateLimit,
+    broadcastSlotBookedSeats,
+  } = params;
 
   function emitSlotUpdate(slotKey?: string): void {
     if (!slotKey) return;
@@ -112,6 +121,52 @@ export function registerBookingRoutes(params: {
       await securityService.flushToStorage();
       emitSlotUpdate(result.slotKey);
       res.json({ ok: true, booking: result.booking });
+    }
+  );
+
+  app.post(
+    '/api/bookings/:bookingId/email',
+    bookingRateLimit,
+    requireCustomerAuth,
+    async (req: CustomerAuthedRequest, res: Response) => {
+      const bookingId = String(req.params.bookingId || '');
+      const check = securityService.getBookingForEmailResend(
+        bookingId,
+        req.customerSession!.phoneHash
+      );
+      if (!check.ok || !check.booking) {
+        res.status(check.status).json({ ok: false, error: check.error });
+        return;
+      }
+
+      const delivery = await ticketEmailService.sendBookingTicket(
+        check.booking,
+        resolvePublicOrigin(req)
+      );
+      const updated =
+        securityService.setBookingEmailDelivery(check.booking.bookingId, delivery) ??
+        check.booking;
+      await securityService.flushToStorage();
+
+      if (delivery.status === 'sent') {
+        res.status(200).json({ ok: true, emailDelivery: delivery, booking: updated });
+        return;
+      }
+      if (delivery.status === 'not_configured') {
+        res.status(503).json({
+          ok: false,
+          emailDelivery: delivery,
+          booking: updated,
+          error: delivery.error,
+        });
+        return;
+      }
+      res.status(502).json({
+        ok: false,
+        emailDelivery: delivery,
+        booking: updated,
+        error: delivery.error ?? 'Failed to deliver e-ticket email.',
+      });
     }
   );
 
@@ -262,6 +317,13 @@ export function registerBookingRoutes(params: {
     if (!result.ok) {
       res.status(result.status).json({ ok: false, error: result.error });
       return;
+    }
+    if (result.booking && !result.idempotentReplay) {
+      const delivery = await ticketEmailService.sendBookingTicket(
+        result.booking,
+        resolvePublicOrigin(req)
+      );
+      securityService.setBookingEmailDelivery(result.booking.bookingId, delivery);
     }
     await securityService.flushToStorage();
     emitSlotUpdate(result.slotKey);

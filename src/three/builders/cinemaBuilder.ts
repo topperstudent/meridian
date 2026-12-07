@@ -291,7 +291,7 @@ export function buildCinemaScene(
   const projectorBeam = new THREE.Mesh(new THREE.ConeGeometry(7.2, 34, 24, 1, true), beamMat);
   projectorBeam.position.set(0, 7.0, 2.8);
   projectorBeam.lookAt(0, 4.7, -14.8);
-  projectorBeam.rotateX(Math.PI / 2);
+  projectorBeam.rotateX(-Math.PI / 2);
   root.add(projectorBeam);
 
   const screenTex = createCinemaScreenTexture(

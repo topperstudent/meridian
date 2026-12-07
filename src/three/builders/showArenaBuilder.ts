@@ -264,7 +264,7 @@ export function buildShowArenaScene(
     );
     beam.position.set(bx * 0.55, 6.2, bz * 0.55 + 0.3);
     beam.lookAt(0, 1.4, 0.8);
-    beam.rotateX(Math.PI / 2);
+    beam.rotateX(-Math.PI / 2);
     stageGroup.add(beam);
   }
 

@@ -19,12 +19,10 @@ interface PaymentOptionsPanelProps {
   customerName: string;
   selectedMethod: PaymentMethodType;
   selectedSubLabel: string;
-  displayPricing: PricingResult;
   seatCount: number;
   busy: boolean;
   onSelectMethod: (method: PaymentMethodType, subLabel: string) => void;
   onBackToDetails: () => void;
-  onContinueAndPay: () => void;
 }
 
 interface AllOptionGroup {
@@ -100,22 +98,17 @@ export default function PaymentOptionsPanel({
   customerName,
   selectedMethod,
   selectedSubLabel,
-  displayPricing,
   seatCount,
   busy,
   onSelectMethod,
   onBackToDetails,
-  onContinueAndPay,
 }: PaymentOptionsPanelProps) {
   const [expandedGroup, setExpandedGroup] = useState<AllOptionGroup['id'] | null>(
     selectedMethod === 'razorpay' ? 'upi' : selectedMethod
   );
-  const [feeBreakupOpen, setFeeBreakupOpen] = useState(false);
-
-  const fees = computeFeeBreakup(displayPricing);
 
   return (
-    <div data-testid="razorpay-payment-options-panel" className="relative mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
+    <div data-testid="razorpay-payment-options-panel" className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
       {/* Razorpay-style merchant trust banner matching user reference */}
       <div className="flex items-center justify-between gap-2 bg-[#1652f0] px-4 py-3 text-white">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -287,25 +280,41 @@ export default function PaymentOptionsPanel({
           </p>
         </div>
       </div>
+    </div>
+  );
+}
 
-      {/* Expandable Fee Breakup drawer matching user screenshot */}
+export function PaymentOptionsFooter({
+  displayPricing,
+  busy,
+  onContinueAndPay,
+}: {
+  displayPricing: PricingResult;
+  busy: boolean;
+  onContinueAndPay: () => void;
+}) {
+  const [feeBreakupOpen, setFeeBreakupOpen] = useState(false);
+  const fees = computeFeeBreakup(displayPricing);
+
+  return (
+    <div className="border-t border-slate-200 bg-white">
       {feeBreakupOpen && (
         <div
           data-testid="fee-breakup-sheet"
-          className="border-t border-slate-200 bg-white px-4 py-4 shadow-lg"
+          className="border-b border-slate-200 bg-slate-50 px-4 py-3.5 sm:px-6"
         >
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-2.5 flex items-center justify-between">
             <h5 className="font-display text-sm font-bold text-slate-950">Fee Breakup</h5>
             <button
               type="button"
               onClick={() => setFeeBreakupOpen(false)}
               aria-label="Close fee breakup"
-              className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+              className="rounded-lg p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-900 cursor-pointer"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
-          <dl className="space-y-2 text-xs text-slate-700">
+          <dl className="space-y-1.5 text-xs text-slate-700">
             <div className="flex items-center justify-between">
               <dt>Amount</dt>
               <dd className="font-mono font-semibold text-slate-900 tabular-nums">
@@ -324,7 +333,7 @@ export default function PaymentOptionsPanel({
                 {formatINR(fees.gstOnConvenience)}
               </dd>
             </div>
-            <div className="flex items-center justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-950">
+            <div className="flex items-center justify-between border-t border-slate-200 pt-1.5 text-sm font-bold text-slate-950">
               <dt>Total Charges</dt>
               <dd className="font-mono tabular-nums">{formatINR(fees.totalCharges)}</dd>
             </div>
@@ -332,8 +341,7 @@ export default function PaymentOptionsPanel({
         </div>
       )}
 
-      {/* Sticky Razorpay-style bottom bar */}
-      <div className="flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 py-3">
+      <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-safe sm:px-6 sm:pb-4">
         <div>
           <div className="flex items-baseline gap-1.5">
             <span className="font-mono text-base font-bold text-slate-950 tabular-nums">

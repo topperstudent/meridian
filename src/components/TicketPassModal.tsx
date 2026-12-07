@@ -4,6 +4,7 @@ import {
   Ban,
   CheckCircle2,
   Download,
+  Mail,
   Printer,
   QrCode,
   ShieldCheck,
@@ -16,12 +17,15 @@ import { useDialogA11y } from '../hooks/useDialogA11y';
 import { safeFetchJson } from '../utils/apiClient';
 import {
   formatINR,
+  maskEmailAddress,
   type BookingPaymentStatus,
   type ConfirmedBooking,
+  type EmailDeliveryInfo,
 } from '../utils/bookingLogic';
 
 interface TicketPassModalProps {
   booking: ConfirmedBooking;
+  customerToken?: string | null;
   onClose: () => void;
   onBookingUpdated?: (updated: ConfirmedBooking) => void;
   onCancelBooking?: (booking: ConfirmedBooking) => Promise<{ ok: boolean; error?: string }>;
@@ -158,6 +162,7 @@ function downloadTicketPng(booking: ConfirmedBooking, qrDataUrl: string | null, 
 
 export default function TicketPassModal({
   booking,
+  customerToken,
   onClose,
   onBookingUpdated,
   onCancelBooking,
@@ -166,6 +171,7 @@ export default function TicketPassModal({
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
+  const [emailBusy, setEmailBusy] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<{
     type: 'ok' | 'err';
     text: string;
@@ -294,6 +300,58 @@ export default function TicketPassModal({
     }
   };
 
+  const emailDelivery = booking.emailDelivery;
+  const maskedEmail = emailDelivery?.maskedEmail || maskEmailAddress(booking.customerEmail);
+  const canResendEmail =
+    Boolean(customerToken) &&
+    Boolean(maskedEmail) &&
+    status !== 'cancelled';
+
+  const handleResendEmail = async () => {
+    if (!customerToken || emailBusy) return;
+    setEmailBusy(true);
+    setActionFeedback(null);
+    try {
+      const res = await safeFetchJson<{
+        ok?: boolean;
+        emailDelivery?: EmailDeliveryInfo;
+        booking?: ConfirmedBooking;
+        error?: string;
+      }>(`/api/bookings/${encodeURIComponent(booking.bookingId)}/email`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${customerToken}`,
+        },
+      });
+
+      const nextDelivery = res.data?.emailDelivery;
+      if (res.data?.booking) {
+        onBookingUpdated?.(res.data.booking);
+      } else if (nextDelivery) {
+        onBookingUpdated?.({ ...booking, emailDelivery: nextDelivery });
+      }
+
+      if (!res.ok || !res.data?.ok) {
+        setActionFeedback({
+          type: 'err',
+          text:
+            res.error ||
+            res.data?.error ||
+            nextDelivery?.error ||
+            'Could not send ticket email.',
+        });
+        return;
+      }
+
+      setActionFeedback({
+        type: 'ok',
+        text: `E-ticket email sent to ${nextDelivery?.maskedEmail || maskedEmail || 'your inbox'}.`,
+      });
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/75 backdrop-blur-xs sm:items-center sm:p-4"
@@ -382,6 +440,43 @@ export default function TicketPassModal({
               </div>
             )}
           </div>
+
+          {(maskedEmail || emailDelivery) && (
+            <div
+              data-testid="ticket-email-status"
+              className={`mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+                emailDelivery?.status === 'sent'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  : emailDelivery?.status === 'failed'
+                  ? 'border-rose-200 bg-rose-50 text-rose-800'
+                  : 'border-slate-200 bg-slate-50 text-slate-700'
+              }`}
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate font-medium">
+                  {emailDelivery?.status === 'sent'
+                    ? `E-ticket sent to ${maskedEmail || 'your email'}`
+                    : emailDelivery?.status === 'not_configured'
+                    ? `Ticket email (${maskedEmail || 'recipient'}) pending server SMTP/Resend setup`
+                    : emailDelivery?.status === 'failed'
+                    ? `Email failed (${maskedEmail || 'recipient'}): ${emailDelivery.error || 'retry needed'}`
+                    : `Ticket email: ${maskedEmail}`}
+                </span>
+              </div>
+              {canResendEmail && (
+                <button
+                  type="button"
+                  data-testid="resend-ticket-email-btn"
+                  disabled={emailBusy}
+                  onClick={handleResendEmail}
+                  className="no-print shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-900 hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
+                >
+                  {emailBusy ? 'Sending...' : emailDelivery?.status === 'sent' ? 'Resend Email' : 'Send Email'}
+                </button>
+              )}
+            </div>
+          )}
 
           {actionFeedback && (
             <div

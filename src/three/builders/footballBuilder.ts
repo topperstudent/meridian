@@ -281,7 +281,8 @@ export function buildFootballScene(
   const towerLegGeo = new THREE.BoxGeometry(0.45, 20.5, 0.45);
   const towerFrameGeo = new THREE.BoxGeometry(4.6, 2.8, 0.48);
   const towerLampGeo = new THREE.BoxGeometry(4.1, 2.3, 0.14);
-  const beamConeGeo = new THREE.ConeGeometry(7.2, 26, 16, 1, true);
+  const beamConeGeo = new THREE.ConeGeometry(9.2, 36, 18, 1, true);
+  beamConeGeo.translate(0, -18, 0);
 
   [
     [-30, -24],
@@ -305,17 +306,17 @@ export function buildFootballScene(
     headGroup.add(lampGrid);
     root.add(headGroup);
 
-    // Dual crossed anime light shafts (warm amber-orange + cool cyan)
+    // Dual crossed anime light shafts (warm amber-orange + cool cyan) emitting from lamp head
     const warmCone = new THREE.Mesh(beamConeGeo, orangeConeMat);
-    warmCone.position.set(tx * 0.54, 11.4, tz * 0.54);
-    warmCone.lookAt(-tx * 0.18, 0.4, 0);
-    warmCone.rotateX(Math.PI / 2);
+    warmCone.position.set(tx * 0.96, 19.6, tz * 0.96);
+    warmCone.lookAt(-tx * 0.16, 0.5, 0);
+    warmCone.rotateX(-Math.PI / 2);
     root.add(warmCone);
 
     const coolCone = new THREE.Mesh(beamConeGeo, cyanConeMat);
-    coolCone.position.set(tx * 0.56, 11.0, tz * 0.56);
-    coolCone.lookAt(idx % 2 === 0 ? 4 : -4, 0.4, 0);
-    coolCone.rotateX(Math.PI / 2);
+    coolCone.position.set(tx * 0.96, 19.4, tz * 0.96);
+    coolCone.lookAt(idx % 2 === 0 ? 5 : -5, 0.5, 0);
+    coolCone.rotateX(-Math.PI / 2);
     root.add(coolCone);
   });
 

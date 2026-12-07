@@ -4,6 +4,11 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  resolvePublicOrigin,
+  TicketEmailService,
+  type CustomTicketEmailSender,
+} from './server/emailService.ts';
 import { PartnerListingService } from './server/listings.ts';
 import { createRateLimitMiddleware, SlidingWindowRateLimiter } from './server/rateLimit.ts';
 import { registerBookingRoutes } from './server/routes/bookingRoutes.ts';
@@ -27,6 +32,7 @@ export interface CreateAppOptions {
   getRazorpayKeySecret?: () => string;
   getRazorpayWebhookSecret?: () => string;
   razorpayFetch?: RazorpayOrderFetcher;
+  emailSender?: CustomTicketEmailSender;
   disableSweepInterval?: boolean;
 }
 
@@ -86,6 +92,11 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
     getRazorpayKeySecret: options.getRazorpayKeySecret,
     getRazorpayWebhookSecret: options.getRazorpayWebhookSecret,
     razorpayFetch: options.razorpayFetch,
+  });
+
+  const ticketEmailService = new TicketEmailService({
+    emailSender: options.emailSender,
+    nowFn: options.nowFn,
   });
 
   let hydrateInFlight: Promise<void> | null = null;
@@ -168,6 +179,13 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
       if (!result.ok) {
         res.status(result.status).json({ ok: false, error: result.error });
         return;
+      }
+      if (result.handled && result.booking && !result.idempotentReplay) {
+        const delivery = await ticketEmailService.sendBookingTicket(
+          result.booking,
+          resolvePublicOrigin(req)
+        );
+        securityService.setBookingEmailDelivery(result.booking.bookingId, delivery);
       }
       if (result.handled) await securityService.flushToStorage();
       if (result.slotKey) {
@@ -322,6 +340,7 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
   registerBookingRoutes({
     app,
     securityService,
+    ticketEmailService,
     otpRateLimit,
     bookingRateLimit,
     qrRateLimit,
@@ -345,7 +364,7 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
     res.status(500).json({ ok: false, error: 'Internal server error.' });
   });
 
-  return { app, listingService, securityService };
+  return { app, listingService, securityService, ticketEmailService };
 }
 
 async function startServer() {
@@ -356,10 +375,57 @@ async function startServer() {
 
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
+    const enableHmr = process.env.ENABLE_HMR === 'true' && process.env.DISABLE_HMR !== 'true';
+    if (!enableHmr) {
+      app.get('/@vite/client', (_req: Request, res: Response) => {
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.send(`
+const sheetsMap = new Map();
+export function updateStyle(id, content) {
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    document.head.appendChild(style);
+    sheetsMap.set(id, style);
+  } else {
+    style.textContent = content;
+  }
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    document.head.removeChild(style);
+    sheetsMap.delete(id);
+  }
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    decline() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export function injectQuery(url) { return url; }
+export class ErrorOverlay {}
+`);
+      });
+    }
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+        ws: enableHmr ? undefined : false,
+        hmr: enableHmr ? { server: httpServer } : false,
+        watch: enableHmr ? {} : null,
       },
       appType: 'spa',
     });

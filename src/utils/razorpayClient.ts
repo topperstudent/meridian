@@ -28,17 +28,37 @@ export function loadRazorpayCheckoutScript(): Promise<boolean> {
       'script[src="https://checkout.razorpay.com/v1/checkout.js"]'
     );
     if (existing) {
-      existing.addEventListener('load', () => resolve(typeof window.Razorpay === 'function'), {
-        once: true,
-      });
-      existing.addEventListener('error', () => resolve(false), { once: true });
+      existing.addEventListener(
+        'load',
+        () => {
+          const ok = typeof window.Razorpay === 'function';
+          if (!ok) razorpayScriptPromise = null;
+          resolve(ok);
+        },
+        { once: true }
+      );
+      existing.addEventListener(
+        'error',
+        () => {
+          razorpayScriptPromise = null;
+          resolve(false);
+        },
+        { once: true }
+      );
       return;
     }
     const script = document.createElement('script');
     script.src = 'https://checkout.razorpay.com/v1/checkout.js';
     script.async = true;
-    script.onload = () => resolve(typeof window.Razorpay === 'function');
-    script.onerror = () => resolve(false);
+    script.onload = () => {
+      const ok = typeof window.Razorpay === 'function';
+      if (!ok) razorpayScriptPromise = null;
+      resolve(ok);
+    };
+    script.onerror = () => {
+      razorpayScriptPromise = null;
+      resolve(false);
+    };
     document.head.appendChild(script);
   });
 

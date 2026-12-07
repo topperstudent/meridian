@@ -707,6 +707,7 @@ export default function App() {
             isOpen={bookingsOpen}
             bookings={bookings}
             customerMaskedPhone={customerSession?.maskedPhone ?? null}
+            customerToken={customerSession?.token ?? null}
             onOpenCustomerLogin={() => setCustomerAuthOpen(true)}
             onBookingUpdated={handleBookingUpdated}
             onCancelBooking={handleCancelBooking}

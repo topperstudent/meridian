@@ -7,6 +7,7 @@ import {
   generateVenueSeats,
   validateCustomerDetails,
   type ConfirmedBooking,
+  type EmailDeliveryInfo,
   type PaymentMethodType,
   type PricingResult,
   type SeatData,
@@ -875,7 +876,14 @@ export class BookingSecurityService {
       const existing =
         this.processedPaymentIds.get(paymentId) ?? this.processedOrderIds.get(orderId);
       if (existing) {
-        return { ok: true, status: 200, handled: true, event: eventType, booking: existing };
+        return {
+          ok: true,
+          status: 200,
+          handled: true,
+          event: eventType,
+          booking: existing,
+          idempotentReplay: true,
+        };
       }
       const lockId = this.orderIdToLockId.get(orderId);
       const lock = lockId ? this.seatLocks.get(lockId) : undefined;
@@ -1237,6 +1245,45 @@ export class BookingSecurityService {
       return null;
     }
     return this.confirmedBookings.get(bookingId) ?? null;
+  }
+
+  public setBookingEmailDelivery(
+    bookingId: string,
+    delivery: EmailDeliveryInfo
+  ): ConfirmedBooking | null {
+    const booking = this.getBookingPass(bookingId);
+    if (!booking) return null;
+    booking.emailDelivery = delivery;
+    this.saveToDisk();
+    return booking;
+  }
+
+  public getBookingForEmailResend(
+    bookingId: string,
+    phoneHash: string
+  ): { ok: boolean; status: number; booking?: ConfirmedBooking; error?: string } {
+    if (typeof bookingId !== 'string' || !/^MRD-[A-Z2-9]{6}$/.test(bookingId)) {
+      return { ok: false, status: 400, error: 'Invalid booking ID.' };
+    }
+    const booking = this.confirmedBookings.get(bookingId);
+    if (!booking) return { ok: false, status: 404, error: 'Ticket pass not found.' };
+
+    const ownerHash = this.bookingOwnerHash.get(bookingId);
+    if (!ownerHash || !safeEqualHex(ownerHash, phoneHash)) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Forbidden: you can only email tickets booked with your mobile number.',
+      };
+    }
+    if (booking.paymentStatus === 'cancelled') {
+      return {
+        ok: false,
+        status: 409,
+        error: 'Cancelled tickets cannot be sent by email.',
+      };
+    }
+    return { ok: true, status: 200, booking };
   }
 
   public verifyTicketQr(bookingId: string, code?: string): {

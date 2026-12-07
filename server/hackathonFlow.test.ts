@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import QRCode from 'qrcode';
 import { createMeridianApp } from '../server.ts';
+import type { CustomTicketEmailSender, EmailedTicketPayload } from './emailService.ts';
 import { EVENTS } from '../src/data/events.ts';
 import { generateVenueSeats } from '../src/utils/bookingLogic.ts';
 
@@ -44,6 +45,7 @@ async function startTestServer(overrides?: {
   seatLockTtlMs?: number;
   razorpayKeySecret?: string;
   webhookSecret?: string;
+  emailSender?: CustomTicketEmailSender;
 }) {
   let orderCounter = 0;
   const { app, listingService, securityService } = createMeridianApp({
@@ -56,6 +58,7 @@ async function startTestServer(overrides?: {
     getRazorpayKeyId: () => 'rzp_test_U3y7w81yEE3egg',
     getRazorpayKeySecret: () => overrides?.razorpayKeySecret ?? TEST_RZP_SECRET,
     getRazorpayWebhookSecret: () => overrides?.webhookSecret ?? TEST_WEBHOOK_SECRET,
+    emailSender: overrides?.emailSender,
     razorpayFetch: async () => {
       orderCounter += 1;
       return {
@@ -949,5 +952,246 @@ test('Partner 1-click quick-access and Admin env passcode login work securely wi
     assert.equal(goodAdminJson.session.role, 'admin');
   } finally {
     await srv.close();
+  }
+});
+
+test('E-ticket email delivery sends once on verified booking, blocks IDOR/cancelled resends, and reports unconfigured provider honestly', async () => {
+  const sentEmails: EmailedTicketPayload[] = [];
+  const srv = await startTestServer({
+    emailSender: async (payload) => {
+      sentEmails.push(payload);
+      return { ok: true, messageId: `msg_${sentEmails.length}` };
+    },
+  });
+
+  try {
+    const slot = pickAvailableSeats(0, 2);
+
+    // 1. Create order & verify Razorpay payment -> automatic email dispatch
+    const orderRes = await fetch(`${srv.baseUrl}/api/payments/razorpay/order`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...slot,
+        customerName: "Ananya O'Verma",
+        phone: '9876543210',
+        email: 'Ananya.Buyer@example.com',
+      }),
+    });
+    assert.equal(orderRes.status, 201);
+    const ord = (await orderRes.json()) as { lockId: string; orderId: string; amountPaise: number };
+
+    const verifyPayload = {
+      lockId: ord.lockId,
+      razorpayOrderId: ord.orderId,
+      razorpayPaymentId: 'pay_email_test_1',
+      razorpaySignature: signRazorpayPayment(ord.orderId, 'pay_email_test_1'),
+      clientAmountPaise: ord.amountPaise,
+    };
+
+    const verifyRes = await fetch(`${srv.baseUrl}/api/payments/razorpay/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(verifyPayload),
+    });
+    assert.equal(verifyRes.status, 201);
+    const verifyJson = (await verifyRes.json()) as {
+      ok: boolean;
+      booking: {
+        bookingId: string;
+        qrVerificationToken?: string;
+        emailDelivery?: { status: string; maskedEmail?: string; provider?: string; messageId?: string };
+      };
+    };
+
+    assert.equal(verifyJson.ok, true);
+    assert.equal(verifyJson.booking.emailDelivery?.status, 'sent');
+    assert.equal(verifyJson.booking.emailDelivery?.maskedEmail, 'an***@example.com');
+    assert.equal(verifyJson.booking.emailDelivery?.provider, 'custom');
+    assert.equal(verifyJson.booking.emailDelivery?.messageId, 'msg_1');
+    assert.equal(sentEmails.length, 1);
+
+    const dispatched = sentEmails[0];
+    assert.equal(dispatched.to, 'ananya.buyer@example.com');
+    assert.ok(!dispatched.subject.includes('\n') && !dispatched.subject.includes('\r'));
+    assert.ok(dispatched.html.includes('Ananya O&#39;Verma'));
+    assert.ok(dispatched.html.includes(verifyJson.booking.bookingId));
+    assert.ok(dispatched.verifyUrl.includes(`/verify/${verifyJson.booking.bookingId}?code=`));
+    assert.ok(dispatched.qrPngBuffer.length > 100);
+
+    // 2. Idempotent verify replay must NOT send duplicate email
+    const replayRes = await fetch(`${srv.baseUrl}/api/payments/razorpay/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(verifyPayload),
+    });
+    assert.equal(replayRes.status, 200);
+    assert.equal(sentEmails.length, 1);
+
+    // 3. Unauthenticated resend rejected (401)
+    const unauthResend = await fetch(
+      `${srv.baseUrl}/api/bookings/${verifyJson.booking.bookingId}/email`,
+      { method: 'POST' }
+    );
+    assert.equal(unauthResend.status, 401);
+
+    // Sign in Owner (9876543210) & Attacker (9876500099)
+    const signIn = async (phone: string) => {
+      const s = await fetch(`${srv.baseUrl}/api/otp/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone }),
+      });
+      const sj = (await s.json()) as { challengeId: string; sandboxPreviewOtp: string };
+      const v = await fetch(`${srv.baseUrl}/api/otp/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          challengeId: sj.challengeId,
+          phone,
+          otp: sj.sandboxPreviewOtp,
+        }),
+      });
+      return ((await v.json()) as { customerSessionToken: string }).customerSessionToken;
+    };
+
+    const ownerToken = await signIn('9876543210');
+    const attackerToken = await signIn('9876500099');
+
+    // 4. Cross-user IDOR resend blocked (403)
+    const idorResend = await fetch(
+      `${srv.baseUrl}/api/bookings/${verifyJson.booking.bookingId}/email`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${attackerToken}` },
+      }
+    );
+    assert.equal(idorResend.status, 403);
+
+    // 5. Owner resend succeeds (200)
+    const ownerResend = await fetch(
+      `${srv.baseUrl}/api/bookings/${verifyJson.booking.bookingId}/email`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerToken}` },
+      }
+    );
+    assert.equal(ownerResend.status, 200);
+    assert.equal(sentEmails.length, 2);
+
+    // 6. Cancel booking -> resend blocked with 409 Conflict
+    const cancelRes = await fetch(
+      `${srv.baseUrl}/api/bookings/${verifyJson.booking.bookingId}/cancel`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerToken}` },
+      }
+    );
+    assert.equal(cancelRes.status, 200);
+
+    const cancelledResend = await fetch(
+      `${srv.baseUrl}/api/bookings/${verifyJson.booking.bookingId}/email`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerToken}` },
+      }
+    );
+    assert.equal(cancelledResend.status, 409);
+
+    // 7. Webhook confirmation triggers email once, ignoring duplicate replay
+    const slot2 = pickAvailableSeats(1, 1);
+    const ord2Res = await fetch(`${srv.baseUrl}/api/payments/razorpay/order`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...slot2,
+        customerName: 'Webhook Buyer',
+        phone: '9876543210',
+        email: 'webhook@example.com',
+      }),
+    });
+    const ord2 = (await ord2Res.json()) as { orderId: string; amountPaise: number };
+    const webhookBody = JSON.stringify({
+      event: 'payment.captured',
+      payload: {
+        payment: {
+          entity: {
+            id: 'pay_webhook_email_1',
+            order_id: ord2.orderId,
+            amount: ord2.amountPaise,
+          },
+        },
+      },
+    });
+    const whSig = crypto
+      .createHmac('sha256', TEST_WEBHOOK_SECRET)
+      .update(webhookBody)
+      .digest('hex');
+
+    const wh1 = await fetch(`${srv.baseUrl}/api/payments/razorpay/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-razorpay-signature': whSig },
+      body: webhookBody,
+    });
+    assert.equal(wh1.status, 200);
+    assert.equal(sentEmails.length, 3);
+    assert.equal(sentEmails[2].to, 'webhook@example.com');
+
+    // Replay webhook -> no extra email
+    const wh2 = await fetch(`${srv.baseUrl}/api/payments/razorpay/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-razorpay-signature': whSig },
+      body: webhookBody,
+    });
+    assert.equal(wh2.status, 200);
+    assert.equal(sentEmails.length, 3);
+  } finally {
+    await srv.close();
+  }
+
+  // 8. Without configured provider env vars, returns honest not_configured status
+  const prevResend = process.env.RESEND_API_KEY;
+  const prevSmtp = process.env.SMTP_HOST;
+  const prevWebhook = process.env.EMAIL_WEBHOOK_URL;
+  delete process.env.RESEND_API_KEY;
+  delete process.env.SMTP_HOST;
+  delete process.env.EMAIL_WEBHOOK_URL;
+
+  const unconfiguredSrv = await startTestServer();
+  try {
+    const slot3 = pickAvailableSeats(2, 1);
+    const ord3Res = await fetch(`${unconfiguredSrv.baseUrl}/api/payments/razorpay/order`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...slot3,
+        customerName: 'Local Guest',
+        phone: '9876543210',
+        email: 'local@example.com',
+      }),
+    });
+    const ord3 = (await ord3Res.json()) as { lockId: string; orderId: string; amountPaise: number };
+    const ver3Res = await fetch(`${unconfiguredSrv.baseUrl}/api/payments/razorpay/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        lockId: ord3.lockId,
+        razorpayOrderId: ord3.orderId,
+        razorpayPaymentId: 'pay_unconf_1',
+        razorpaySignature: signRazorpayPayment(ord3.orderId, 'pay_unconf_1'),
+        clientAmountPaise: ord3.amountPaise,
+      }),
+    });
+    assert.equal(ver3Res.status, 201);
+    const ver3Json = (await ver3Res.json()) as {
+      booking: { emailDelivery?: { status: string; maskedEmail?: string } };
+    };
+    assert.equal(ver3Json.booking.emailDelivery?.status, 'not_configured');
+    assert.equal(ver3Json.booking.emailDelivery?.maskedEmail, 'lo***@example.com');
+  } finally {
+    if (prevResend !== undefined) process.env.RESEND_API_KEY = prevResend;
+    if (prevSmtp !== undefined) process.env.SMTP_HOST = prevSmtp;
+    if (prevWebhook !== undefined) process.env.EMAIL_WEBHOOK_URL = prevWebhook;
+    await unconfiguredSrv.close();
   }
 });

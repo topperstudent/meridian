@@ -187,8 +187,9 @@ export default function VenueBookingView({
     [bookedSeatIds, serverBookedIds, cloudBookedIds, myBookedSet]
   );
 
-  // Auto-deselect any seat that just got locked by another user in real time
+  // Auto-deselect any seat that just got locked by another user in real time (paused during active checkout)
   useEffect(() => {
+    if (paymentModalOpen) return;
     setSelectedIds((prev) => {
       const conflicting = prev.filter((id) => mergedBookedSet.has(id));
       if (conflicting.length === 0) return prev;
@@ -199,7 +200,13 @@ export default function VenueBookingView({
       );
       return prev.filter((id) => !mergedBookedSet.has(id));
     });
-  }, [mergedBookedSet]);
+  }, [mergedBookedSet, paymentModalOpen]);
+
+  useEffect(() => {
+    if (paymentModalOpen) {
+      void import('./TicketPassModal');
+    }
+  }, [paymentModalOpen]);
 
   useEffect(() => {
     if (!seatNotice) return;
@@ -604,9 +611,19 @@ export default function VenueBookingView({
       )}
 
       {issuedTicket && (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs">
+              <div className="flex items-center gap-3 rounded-2xl bg-white px-5 py-4 text-sm font-semibold text-slate-900 shadow-2xl">
+                <Loader2 className="h-5 w-5 animate-spin text-emerald-600" aria-hidden="true" />
+                <span>Opening Meridian E-Ticket...</span>
+              </div>
+            </div>
+          }
+        >
           <TicketPassModal
             booking={issuedTicket}
+            customerToken={customerToken}
             onBookingUpdated={(updated) => {
               setIssuedTicket(updated);
               onBookingUpdated(updated);
