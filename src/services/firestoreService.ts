@@ -100,8 +100,12 @@ function sanitizeId(raw: string, fallback = 'id'): string {
 function defaultPosterForCategory(category: EventCategory): string {
   if (category === 'Movies') return '/src/assets/images/hero_eetha_cinema_1796533406131.webp';
   if (category === 'Football') return '/src/assets/images/football_stadium_night_1796533408139.webp';
-  if (category === 'Cricket') return '/src/assets/images/concert_arena_show_1796533408837.webp';
-  if (category === 'Basketball') return '/src/assets/images/basketball_arena_night_1796548121549.jpg';
+  if (category === 'Cricket' || category === 'Tennis' || category === 'Kabaddi') {
+    return '/src/assets/images/concert_arena_show_1796533408837.webp';
+  }
+  if (category === 'Basketball' || category === 'Badminton' || category === 'Volleyball') {
+    return '/src/assets/images/basketball_arena_night_1796548121549.jpg';
+  }
   return '/src/assets/images/concert_arena_show_1796533408837.webp';
 }
 
@@ -110,6 +114,10 @@ function categoryToVenueType(category: EventCategory): VenueType {
   if (category === 'Football') return 'football';
   if (category === 'Cricket') return 'cricket';
   if (category === 'Basketball') return 'basketball';
+  if (category === 'Tennis') return 'tennis';
+  if (category === 'Badminton') return 'badminton';
+  if (category === 'Volleyball') return 'volleyball';
+  if (category === 'Kabaddi') return 'kabaddi';
   return 'show';
 }
 
@@ -277,13 +285,27 @@ export async function fetchLiveFirestoreEvents(baseEvents: EventItem[]): Promise
         const minPrice = Math.min(item.priceFront, item.priceMid, item.priceVip);
         const parts = item.title.split(/\s+vs\s+/i);
         const matchMeta =
-          venueType === 'football' || venueType === 'basketball' || venueType === 'cricket'
+          venueType === 'football' ||
+          venueType === 'basketball' ||
+          venueType === 'cricket' ||
+          venueType === 'tennis' ||
+          venueType === 'badminton' ||
+          venueType === 'volleyball' ||
+          venueType === 'kabaddi'
             ? {
                 competition:
                   venueType === 'basketball'
                     ? 'PRO HARDWOOD SERIES · LIVE FIXTURE'
                     : venueType === 'cricket'
                     ? 'CRICKET STADIUM SERIES · LIVE FIXTURE'
+                    : venueType === 'tennis'
+                    ? 'CENTER COURT TENNIS · LIVE MATCH'
+                    : venueType === 'badminton'
+                    ? 'BWF BADMINTON SERIES · SHOW COURT'
+                    : venueType === 'volleyball'
+                    ? 'PRO VOLLEYBALL · LIVE MATCH'
+                    : venueType === 'kabaddi'
+                    ? 'PRO KABADDI LEAGUE · LIVE RAID'
                     : 'MATCHDAY · FLOODLIGHT FIXTURE',
                 homeTeam: (parts[0] || 'Home Squad').trim().slice(0, 28),
                 awayTeam: (parts[1] || 'Visitors').trim().slice(0, 28),
@@ -291,9 +313,9 @@ export async function fetchLiveFirestoreEvents(baseEvents: EventItem[]): Promise
                   (parts[0] || 'HOME').replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'HOME',
                 awayShort:
                   (parts[1] || 'AWAY').replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'AWAY',
-                homeColor: '#0284c7',
+                homeColor: venueType === 'badminton' ? '#059669' : '#0284c7',
                 awayColor:
-                  venueType === 'basketball'
+                  venueType === 'basketball' || venueType === 'volleyball'
                     ? '#ea580c'
                     : venueType === 'cricket'
                     ? '#eab308'

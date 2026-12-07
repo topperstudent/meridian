@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { EventItem, VenueLocationOption } from '../../data/events';
 import type { SeatData } from '../../utils/bookingLogic';
+import {
+  buildCrowdCluster,
+  sampleEllipticalRingSlots,
+  type CrowdSlot,
+} from '../crowdSystem';
 import { addSeatMeshes } from '../seatGeometries';
 import {
   createArenaFloorTexture,
@@ -16,37 +21,26 @@ export function buildShowArenaScene(
   seats: SeatData[],
   isSoftwareGl: boolean,
   maxAnisotropy: number,
-  venueChoice?: VenueLocationOption
+  venueChoice?: VenueLocationOption,
+  qualityMode: 'hd' | 'eco' = 'hd',
+  presentationMode: 'crowd' | 'seats' = 'crowd'
 ): BuiltVenueScene {
   const ARC_CENTER_Z = -9.5;
-  const hemi = new THREE.HemisphereLight(0x7ca6e8, 0x070a12, 0.42);
+  const isLite = isSoftwareGl || qualityMode === 'eco';
+  const hemi = new THREE.HemisphereLight(0x7ca6e8, 0x070a12, 0.5);
   root.add(hemi);
 
-  const key = new THREE.DirectionalLight(0xfff1dc, 0.72);
+  const key = new THREE.DirectionalLight(0xfff1dc, 0.84);
   key.position.set(22, 42, 26);
   root.add(key);
 
-  const stageSpotL = new THREE.SpotLight(
-    0x38bdf8,
-    56,
-    55,
-    Math.PI / 5,
-    0.55,
-    1.4
-  );
+  const stageSpotL = new THREE.SpotLight(0x38bdf8, 56, 55, Math.PI / 5, 0.55, 1.4);
   stageSpotL.position.set(-10, 15, -6);
   stageSpotL.target.position.set(0, 1.4, -12.5);
   root.add(stageSpotL.target);
   root.add(stageSpotL);
 
-  const stageSpotR = new THREE.SpotLight(
-    0xfbbf24,
-    56,
-    55,
-    Math.PI / 5,
-    0.55,
-    1.4
-  );
+  const stageSpotR = new THREE.SpotLight(0xfbbf24, 56, 55, Math.PI / 5, 0.55, 1.4);
   stageSpotR.position.set(10, 15, -6);
   stageSpotR.target.position.set(0, 1.4, -12.5);
   root.add(stageSpotR.target);
@@ -59,7 +53,7 @@ export function buildShowArenaScene(
   const floorTex = createArenaFloorTexture(maxAnisotropy);
   disposables.push(floorTex);
   const arenaFloor = new THREE.Mesh(
-    new THREE.CircleGeometry(54, 72),
+    new THREE.CircleGeometry(56, 72),
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: floorTex,
@@ -78,39 +72,30 @@ export function buildShowArenaScene(
   });
   const outerBowl = new THREE.Mesh(
     new THREE.CylinderGeometry(
-      39.5,
-      37.2,
-      13.6,
+      40.5,
+      38.2,
+      14.2,
       48,
       1,
       true,
-      THREE.MathUtils.degToRad(-70),
-      THREE.MathUtils.degToRad(140)
+      THREE.MathUtils.degToRad(-72),
+      THREE.MathUtils.degToRad(144)
     ),
     wallMat
   );
-  outerBowl.position.set(0, 6.8, ARC_CENTER_Z);
+  outerBowl.position.set(0, 7.1, ARC_CENTER_Z);
   root.add(outerBowl);
 
   const upperRim = new THREE.Mesh(
-    new THREE.TorusGeometry(
-      39.5,
-      0.32,
-      10,
-      48,
-      THREE.MathUtils.degToRad(140)
-    ),
-    new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      metalness: 0.7,
-      roughness: 0.3,
-    })
+    new THREE.TorusGeometry(40.5, 0.32, 10, 48, THREE.MathUtils.degToRad(144)),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3 })
   );
   upperRim.rotation.x = Math.PI / 2;
-  upperRim.rotation.z = THREE.MathUtils.degToRad(20);
-  upperRim.position.set(0, 13.6, ARC_CENTER_Z);
+  upperRim.rotation.z = THREE.MathUtils.degToRad(18);
+  upperRim.position.set(0, 14.2, ARC_CENTER_Z);
   root.add(upperRim);
 
+  // Stage & Catwalk
   const stageGroup = new THREE.Group();
   stageGroup.position.set(0, 0, -14);
   root.add(stageGroup);
@@ -120,17 +105,11 @@ export function buildShowArenaScene(
     roughness: 0.42,
     metalness: 0.45,
   });
-  const mainDeck = new THREE.Mesh(
-    new THREE.BoxGeometry(18.5, 1.4, 8.8),
-    stageBodyMat
-  );
+  const mainDeck = new THREE.Mesh(new THREE.BoxGeometry(18.5, 1.4, 8.8), stageBodyMat);
   mainDeck.position.set(0, 0.7, 0);
   stageGroup.add(mainDeck);
 
-  const catwalk = new THREE.Mesh(
-    new THREE.BoxGeometry(4.6, 1.25, 6.2),
-    stageBodyMat
-  );
+  const catwalk = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.25, 6.2), stageBodyMat);
   catwalk.position.set(0, 0.625, 6.8);
   stageGroup.add(catwalk);
 
@@ -147,63 +126,37 @@ export function buildShowArenaScene(
     roughness: 0.24,
   });
 
-  const deckStrip = new THREE.Mesh(
-    new THREE.BoxGeometry(18.6, 0.14, 0.14),
-    cyanTrimMat
-  );
+  const deckStrip = new THREE.Mesh(new THREE.BoxGeometry(18.6, 0.14, 0.14), cyanTrimMat);
   deckStrip.position.set(0, 1.38, 4.42);
   stageGroup.add(deckStrip);
 
-  const catFrontStrip = new THREE.Mesh(
-    new THREE.BoxGeometry(4.7, 0.12, 0.14),
-    goldTrimMat
-  );
+  const catFrontStrip = new THREE.Mesh(new THREE.BoxGeometry(4.7, 0.12, 0.14), goldTrimMat);
   catFrontStrip.position.set(0, 1.23, 9.92);
   stageGroup.add(catFrontStrip);
 
   const centerPad = new THREE.Mesh(
     new THREE.CylinderGeometry(2.6, 2.8, 0.22, 32),
-    new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      roughness: 0.25,
-      metalness: 0.7,
-    })
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.25, metalness: 0.7 })
   );
   centerPad.position.set(0, 1.51, 0.8);
   stageGroup.add(centerPad);
 
-  const centerRing = new THREE.Mesh(
-    new THREE.TorusGeometry(2.7, 0.07, 10, 40),
-    goldTrimMat
-  );
+  const centerRing = new THREE.Mesh(new THREE.TorusGeometry(2.7, 0.07, 10, 40), goldTrimMat);
   centerRing.rotation.x = Math.PI / 2;
   centerRing.position.set(0, 1.44, 0.8);
   stageGroup.add(centerRing);
 
-  const instrMat = new THREE.MeshStandardMaterial({
-    color: 0x090d16,
-    metalness: 0.75,
-    roughness: 0.25,
-  });
-  const pianoBody = new THREE.Mesh(
-    new THREE.BoxGeometry(2.2, 0.72, 1.4),
-    instrMat
-  );
+  const instrMat = new THREE.MeshStandardMaterial({ color: 0x090d16, metalness: 0.75, roughness: 0.25 });
+  const pianoBody = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.72, 1.4), instrMat);
   pianoBody.position.set(0, 1.98, 0.6);
   stageGroup.add(pianoBody);
 
-  const micPole = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.03, 0.03, 1.55, 8),
-    instrMat
-  );
+  const micPole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.55, 8), instrMat);
   micPole.position.set(0, 2.02, 8.8);
   stageGroup.add(micPole);
 
   [-1.4, 1.4].forEach((mx) => {
-    const wedge = new THREE.Mesh(
-      new THREE.BoxGeometry(0.65, 0.34, 0.45),
-      instrMat
-    );
+    const wedge = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.34, 0.45), instrMat);
     wedge.position.set(mx, 1.42, 9.4);
     wedge.rotation.x = -0.3;
     stageGroup.add(wedge);
@@ -217,11 +170,7 @@ export function buildShowArenaScene(
   disposables.push(stageScreenTex);
   const backdropFrame = new THREE.Mesh(
     new THREE.BoxGeometry(16.8, 6.8, 0.45),
-    new THREE.MeshStandardMaterial({
-      color: 0x0b0f19,
-      metalness: 0.8,
-      roughness: 0.28,
-    })
+    new THREE.MeshStandardMaterial({ color: 0x0b0f19, metalness: 0.8, roughness: 0.28 })
   );
   backdropFrame.position.set(0, 4.8, -4.1);
   stageGroup.add(backdropFrame);
@@ -251,11 +200,7 @@ export function buildShowArenaScene(
   [-12.2, 12.2].forEach((ix) => {
     const imagFrame = new THREE.Mesh(
       new THREE.BoxGeometry(3.4, 5.2, 0.35),
-      new THREE.MeshStandardMaterial({
-        color: 0x0b0f19,
-        metalness: 0.75,
-        roughness: 0.3,
-      })
+      new THREE.MeshStandardMaterial({ color: 0x0b0f19, metalness: 0.75, roughness: 0.3 })
     );
     imagFrame.position.set(ix, 5.4, -2.5);
     imagFrame.rotation.y = ix < 0 ? 0.28 : -0.28;
@@ -267,51 +212,31 @@ export function buildShowArenaScene(
     stageGroup.add(imagFace);
   });
 
-  const trussMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    metalness: 0.85,
-    roughness: 0.25,
-  });
+  const trussMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.85, roughness: 0.25 });
   [-9.8, 9.8].forEach((xp) => {
-    const pillar = new THREE.Mesh(
-      new THREE.BoxGeometry(0.75, 11.2, 0.75),
-      trussMat
-    );
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.75, 11.2, 0.75), trussMat);
     pillar.position.set(xp, 5.6, -3.6);
     stageGroup.add(pillar);
 
     const speakerStack = new THREE.Mesh(
       new THREE.BoxGeometry(1.15, 3.4, 1.1),
-      new THREE.MeshStandardMaterial({
-        color: 0x161b26,
-        roughness: 0.55,
-        metalness: 0.35,
-      })
+      new THREE.MeshStandardMaterial({ color: 0x161b26, roughness: 0.55, metalness: 0.35 })
     );
     speakerStack.position.set(xp * 0.94, 7.6, -1.8);
     stageGroup.add(speakerStack);
   });
 
-  const topCrossTruss = new THREE.Mesh(
-    new THREE.BoxGeometry(20.4, 0.48, 0.55),
-    trussMat
-  );
+  const topCrossTruss = new THREE.Mesh(new THREE.BoxGeometry(20.4, 0.48, 0.55), trussMat);
   topCrossTruss.position.set(0, 11.4, -3.6);
   stageGroup.add(topCrossTruss);
 
   [-4.8, 4.8].forEach((xa) => {
-    const arm = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 0.34, 4.4),
-      trussMat
-    );
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 4.4), trussMat);
     arm.position.set(xa, 11.4, -1.5);
     stageGroup.add(arm);
   });
 
-  const overheadTruss = new THREE.Mesh(
-    new THREE.TorusGeometry(7.2, 0.22, 10, 40),
-    trussMat
-  );
+  const overheadTruss = new THREE.Mesh(new THREE.TorusGeometry(7.2, 0.22, 10, 40), trussMat);
   overheadTruss.rotation.x = Math.PI / 2;
   overheadTruss.position.set(0, 11.4, 0.6);
   stageGroup.add(overheadTruss);
@@ -354,6 +279,7 @@ export function buildShowArenaScene(
     stageGroup.add(beam);
   }
 
+  // Semicircular tiered stands + extra dense fill arcs
   const platformTiers = [
     {
       stepH: 0.36,
@@ -361,7 +287,9 @@ export function buildShowArenaScene(
       riserColor: 0x161f33,
       rows: [
         { radius: 9.6, y: 0.24 },
+        { radius: 10.6, y: 0.42 },
         { radius: 11.5, y: 0.6 },
+        { radius: 12.5, y: 0.78 },
         { radius: 13.4, y: 0.96 },
       ],
     },
@@ -371,8 +299,11 @@ export function buildShowArenaScene(
       riserColor: 0x131b2c,
       rows: [
         { radius: 17.4, y: 2.35 },
+        { radius: 18.5, y: 2.82 },
         { radius: 19.5, y: 3.3 },
+        { radius: 20.6, y: 3.78 },
         { radius: 21.6, y: 4.25 },
+        { radius: 22.7, y: 4.72 },
         { radius: 23.7, y: 5.2 },
       ],
     },
@@ -382,17 +313,21 @@ export function buildShowArenaScene(
       riserColor: 0x0f1624,
       rows: [
         { radius: 28.2, y: 8.2 },
+        { radius: 29.4, y: 8.8 },
         { radius: 30.5, y: 9.4 },
+        { radius: 31.7, y: 10.0 },
         { radius: 32.8, y: 10.6 },
+        { radius: 34.0, y: 11.2 },
         { radius: 35.1, y: 11.8 },
+        { radius: 36.4, y: 12.45 },
       ],
     },
   ];
 
   const wings = [
-    { startDeg: -66, endDeg: -26 },
-    { startDeg: -20, endDeg: 20 },
-    { startDeg: 26, endDeg: 66 },
+    { startDeg: -68, endDeg: -25 },
+    { startDeg: -21, endDeg: 21 },
+    { startDeg: 25, endDeg: 68 },
   ];
 
   for (const tier of platformTiers) {
@@ -409,8 +344,8 @@ export function buildShowArenaScene(
     });
 
     for (const row of tier.rows) {
-      const innerR = row.radius - 0.92;
-      const outerR = row.radius + 0.92;
+      const innerR = row.radius - 0.85;
+      const outerR = row.radius + 0.85;
       for (const wing of wings) {
         const startRad = THREE.MathUtils.degToRad(wing.startDeg - 2.2);
         const endRad = THREE.MathUtils.degToRad(wing.endDeg + 2.2);
@@ -428,10 +363,7 @@ export function buildShowArenaScene(
           shape.lineTo(Math.sin(a) * innerR, Math.cos(a) * innerR);
         }
         shape.closePath();
-        const geo = new THREE.ExtrudeGeometry(shape, {
-          depth: tier.stepH,
-          bevelEnabled: false,
-        });
+        const geo = new THREE.ExtrudeGeometry(shape, { depth: tier.stepH, bevelEnabled: false });
         geo.rotateX(Math.PI / 2);
         disposables.push(geo);
 
@@ -443,20 +375,53 @@ export function buildShowArenaScene(
 
     const frontR = tier.rows[0].radius - 1.05;
     const fascia = new THREE.Mesh(
-      new THREE.TorusGeometry(
-        frontR,
-        0.055,
-        8,
-        64,
-        THREE.MathUtils.degToRad(136)
-      ),
+      new THREE.TorusGeometry(frontR, 0.055, 8, 64, THREE.MathUtils.degToRad(138)),
       trimMat
     );
     fascia.rotation.x = Math.PI / 2;
-    fascia.rotation.z = THREE.MathUtils.degToRad(22);
+    fascia.rotation.z = THREE.MathUtils.degToRad(21);
     fascia.position.set(0, tier.rows[0].y + 0.05, ARC_CENTER_Z);
     root.add(fascia);
   }
+
+  // Dense 3,200+ Instanced Concert Seats & Cheering Audience
+  const spacing = isLite ? 0.88 : 0.64;
+  const crowdSlots: CrowdSlot[] = [];
+  for (const tier of platformTiers) {
+    for (const row of tier.rows) {
+      for (const wing of wings) {
+        crowdSlots.push(
+          ...sampleEllipticalRingSlots({
+            radiusX: row.radius,
+            radiusZ: row.radius,
+            y: row.y,
+            centerX: 0,
+            centerZ: ARC_CENTER_Z,
+            startRad: THREE.MathUtils.degToRad(wing.startDeg),
+            endRad: THREE.MathUtils.degToRad(wing.endDeg),
+            spacing,
+            aisleEvery: isLite ? 11 : 15,
+            lookAt: [0, -13.5],
+            seatColorHex: 0x1e293b,
+            occupancyBias: 0.04,
+          })
+        );
+      }
+    }
+  }
+
+  const crowd = buildCrowdCluster({
+    slots: crowdSlots,
+    interactiveSeats: seats,
+    baseSeatColor: 0x1e293b,
+    altSeatColor: 0x0f172a,
+    teamColors: [0x38bdf8, 0xfbbf24],
+    occupancy: 0.9,
+    seed: 7741 + event.id.length * 29,
+  });
+  crowd.setPresentationMode(presentationMode);
+  root.add(crowd.group);
+  disposables.push(crowd);
 
   const { seatMeshes, seatsById } = addSeatMeshes(
     root,
@@ -470,6 +435,11 @@ export function buildShowArenaScene(
     root,
     seatMeshes,
     seatsById,
+    crowdStats: {
+      totalVisualSeats: crowd.totalVisualSeats + seatMeshes.length,
+      totalSpectators: crowd.totalSpectators,
+    },
+    setPresentationMode: (mode) => crowd.setPresentationMode(mode),
     presets: {
       overview: {
         position: new THREE.Vector3(21, 27, 29),

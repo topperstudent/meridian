@@ -1,4 +1,4 @@
-import { Eye, Grid2x2, LogOut, Minus, Plus, RotateCcw } from 'lucide-react';
+import { Armchair, Eye, Grid2x2, LogOut, Minus, Plus, RotateCcw, Sparkles, Users } from 'lucide-react';
 import type { TierSummary } from '../../utils/bookingLogic';
 
 interface CameraPresetBarProps {
@@ -11,6 +11,10 @@ interface CameraPresetBarProps {
   overviewLabel: string;
   frontLabel: string;
   sightlineLabel: string;
+  presentationMode: 'crowd' | 'seats';
+  qualityMode: 'hd' | 'eco';
+  onTogglePresentationMode: () => void;
+  onToggleQualityMode: () => void;
   onPreset: (
     mode: 'overview' | 'front' | 'reset' | 'section' | 'seat' | 'zoomIn' | 'zoomOut',
     tierKey?: string
@@ -29,6 +33,10 @@ export default function CameraPresetBar({
   overviewLabel,
   frontLabel,
   sightlineLabel,
+  presentationMode,
+  qualityMode,
+  onTogglePresentationMode,
+  onToggleQualityMode,
   onPreset,
   onLeaveSeat,
   onSwitchTo2D,
@@ -40,7 +48,7 @@ export default function CameraPresetBar({
       className="pointer-events-auto hidden lg:flex fixed bottom-5 left-[calc((100vw-384px)/2)] z-20 -translate-x-1/2 flex-col items-center gap-1.5 max-w-[calc(100vw-408px)]"
     >
       {tiers.length > 0 && !isSeatedMode && (
-        <div className="flex flex-wrap items-center justify-center gap-1 rounded-xl border border-white/12 bg-[#0b101d]/85 px-1.5 py-1 shadow-lg backdrop-blur-xs">
+        <div className="flex flex-wrap items-center justify-center gap-1 rounded-xl border border-white/15 bg-[#0b101d]/95 px-1.5 py-1 shadow-lg">
           {tiers.map((tier) => {
             const isTierActive = activePreset === 'section' && activeTierKey === tier.key;
             return (
@@ -62,7 +70,7 @@ export default function CameraPresetBar({
         </div>
       )}
 
-      <div className="flex items-center gap-1 rounded-2xl border border-white/15 bg-[#0b101d]/90 p-1.5 shadow-2xl backdrop-blur-xs">
+      <div className="flex items-center gap-1 rounded-2xl border border-white/15 bg-[#0b101d]/95 p-1.5 shadow-2xl">
         <button
           type="button"
           data-preset="overview"
@@ -148,6 +156,47 @@ export default function CameraPresetBar({
             </button>
           </div>
         )}
+
+        <button
+          type="button"
+          data-testid="toggle-presentation-mode-btn"
+          aria-pressed={presentationMode === 'crowd'}
+          onClick={onTogglePresentationMode}
+          title={presentationMode === 'crowd' ? 'Switch to clear seat selection view' : 'Show full matchday crowd'}
+          className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+            presentationMode === 'crowd'
+              ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+              : 'border-amber-400/40 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+          }`}
+        >
+          {presentationMode === 'crowd' ? (
+            <>
+              <Users className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Crowd</span>
+            </>
+          ) : (
+            <>
+              <Armchair className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Pick Seats</span>
+            </>
+          )}
+        </button>
+
+        <button
+          type="button"
+          data-testid="toggle-quality-mode-btn"
+          aria-pressed={qualityMode === 'hd'}
+          onClick={onToggleQualityMode}
+          title={qualityMode === 'hd' ? 'Switch to Eco / Lite GPU mode' : 'Switch to High-Detail 3D mode'}
+          className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+            qualityMode === 'hd'
+              ? 'border-sky-400/40 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30'
+              : 'border-white/15 bg-white/10 text-slate-300 hover:bg-white/20'
+          }`}
+        >
+          <Sparkles className="h-3 w-3" aria-hidden="true" />
+          <span>{qualityMode === 'hd' ? 'HD' : 'Lite'}</span>
+        </button>
 
         <button
           type="button"

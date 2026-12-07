@@ -140,6 +140,10 @@ export function defaultTiersForVenue(venueType: VenueType): TierPrices {
   if (venueType === 'football') return { front: 750, mid: 1500, vip: 3200 };
   if (venueType === 'cricket') return { front: 900, mid: 1800, vip: 4200 };
   if (venueType === 'basketball') return { front: 800, mid: 1600, vip: 3600 };
+  if (venueType === 'tennis') return { front: 950, mid: 2100, vip: 4600 };
+  if (venueType === 'badminton') return { front: 700, mid: 1450, vip: 3100 };
+  if (venueType === 'volleyball') return { front: 600, mid: 1250, vip: 2700 };
+  if (venueType === 'kabaddi') return { front: 650, mid: 1400, vip: 3100 };
   return { front: 600, mid: 1200, vip: 2500 };
 }
 
@@ -148,14 +152,22 @@ export function categoryToVenueType(category: EventCategory): VenueType {
   if (category === 'Football') return 'football';
   if (category === 'Cricket') return 'cricket';
   if (category === 'Basketball') return 'basketball';
+  if (category === 'Tennis') return 'tennis';
+  if (category === 'Badminton') return 'badminton';
+  if (category === 'Volleyball') return 'volleyball';
+  if (category === 'Kabaddi') return 'kabaddi';
   return 'show';
 }
 
 export function defaultPosterForCategory(category: EventCategory): string {
   if (category === 'Movies') return '/src/assets/images/hero_eetha_cinema_1796533406131.webp';
   if (category === 'Football') return '/src/assets/images/football_stadium_night_1796533408139.webp';
-  if (category === 'Cricket') return '/src/assets/images/concert_arena_show_1796533408837.webp';
-  if (category === 'Basketball') return '/src/assets/images/basketball_arena_night_1796548121549.jpg';
+  if (category === 'Cricket' || category === 'Tennis' || category === 'Kabaddi') {
+    return '/src/assets/images/concert_arena_show_1796533408837.webp';
+  }
+  if (category === 'Basketball' || category === 'Badminton' || category === 'Volleyball') {
+    return '/src/assets/images/basketball_arena_night_1796548121549.jpg';
+  }
   return '/src/assets/images/concert_arena_show_1796533408837.webp';
 }
 

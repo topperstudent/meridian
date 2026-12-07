@@ -1,6 +1,24 @@
-export type VenueType = 'cinema' | 'football' | 'cricket' | 'basketball' | 'show';
+export type VenueType =
+  | 'cinema'
+  | 'football'
+  | 'cricket'
+  | 'basketball'
+  | 'tennis'
+  | 'badminton'
+  | 'volleyball'
+  | 'kabaddi'
+  | 'show';
 
-export type EventCategory = 'Movies' | 'Football' | 'Cricket' | 'Basketball' | 'Shows';
+export type EventCategory =
+  | 'Movies'
+  | 'Football'
+  | 'Cricket'
+  | 'Basketball'
+  | 'Tennis'
+  | 'Badminton'
+  | 'Volleyball'
+  | 'Kabaddi'
+  | 'Shows';
 
 export type VenueVibeKey = 'crimson' | 'cobalt' | 'emerald';
 
@@ -12,6 +30,10 @@ export type VenueStyleKey =
   | 'box_stadium'
   | 'cricket_day'
   | 'hoops_dome'
+  | 'tennis_open'
+  | 'badminton_indoor'
+  | 'volleyball_arena'
+  | 'kabaddi_mat'
   | 'concert_bowl';
 
 export interface AreaOption {
@@ -834,6 +856,250 @@ export const EVENTS: EventItem[] = [
           'delhi-saket': 17.0,
         },
         showtimes: ['20:00 Doors'],
+      },
+    ],
+  },
+  {
+    id: 'mumbai-tennis-open-atp',
+    title: 'ATP Mumbai Open · Center Court Final',
+    subtitle: 'Blue Hard Court Floodlight Bowl · Umpire High-Chair & Baseline VIP Boxes',
+    category: 'Tennis',
+    venueType: 'tennis',
+    venueName: 'MSLTA Center Court Stadium · Cuffe Parade',
+    city: 'Mumbai',
+    dateLabel: 'Sun, 14 Dec · Evening Final',
+    showtimes: ['18:00 First Serve', '20:30 Doubles Final'],
+    image: '/src/assets/images/concert_arena_show_1796533408837.webp',
+    metaLine: 'ATP 250 Hard Court · Best of 3 Sets · Open-Air Ring Canopy',
+    startingPrice: 950,
+    matchMeta: {
+      competition: 'ATP 250 MUMBAI OPEN · SINGLES FINAL',
+      homeTeam: 'Sumit Nagal',
+      awayTeam: 'Alex De Minaur',
+      homeShort: 'NAG',
+      awayShort: 'ADM',
+      homeColor: '#0284c7',
+      awayColor: '#16a34a',
+    },
+    venues: [
+      {
+        id: 'mslta-center-court-mumbai',
+        name: 'MSLTA Center Court Stadium',
+        areaTag: 'Cuffe Parade, Mumbai',
+        hallOrGround: 'Blue DecoTurf Hard Court · Open Bowl',
+        features: 'US-Open Style Blue Court · Floodlight Canopy Ring · Baseline VIP',
+        vibe: 'cobalt',
+        venueStyle: 'tennis_open',
+        distanceKmByArea: {
+          'mumbai-bandra': 12.6,
+          'mumbai-andheri': 18.4,
+          'pune-deccan': 148.0,
+          'bengaluru-indiranagar': 20.0,
+          'delhi-saket': 22.0,
+        },
+        showtimes: ['18:00 First Serve', '20:30 Doubles Final'],
+        tierPrices: { front: 950, mid: 2100, vip: 4600 },
+      },
+      {
+        id: 'balewadi-tennis-pune',
+        name: 'Balewadi Tennis Center Court',
+        areaTag: 'Balewadi, Pune',
+        hallOrGround: 'Championship Clay & Hard Court · Bowl',
+        features: 'Full 4-Side Tiered Seating · Umpire Tower · Players Box Sightlines',
+        vibe: 'crimson',
+        venueStyle: 'tennis_open',
+        distanceKmByArea: {
+          'mumbai-bandra': 137.5,
+          'mumbai-andheri': 142.0,
+          'pune-deccan': 8.2,
+          'bengaluru-indiranagar': 18.0,
+          'delhi-saket': 21.0,
+        },
+        showtimes: ['18:00 First Serve'],
+        tierPrices: { front: 850, mid: 1850, vip: 3900 },
+      },
+    ],
+  },
+  {
+    id: 'bwf-india-badminton-masters',
+    title: 'India Badminton Masters · Sindhu vs Yamaguchi',
+    subtitle: 'BWF Super 750 Emerald Yonex Court · Overhead Truss Rig & 4-Sided Cube',
+    category: 'Badminton',
+    venueType: 'badminton',
+    venueName: 'KD Jadhav Indoor Hall · New Delhi',
+    city: 'Delhi NCR',
+    dateLabel: 'Sat, 13 Dec · Semi-Finals Night',
+    showtimes: ['17:30 Session', '20:00 Prime Court'],
+    image: '/src/assets/images/basketball_arena_night_1796548121549.jpg',
+    metaLine: 'BWF Super 750 · Emerald BWF Mat · Zero-Draft Indoor Bowl',
+    startingPrice: 700,
+    matchMeta: {
+      competition: 'BWF SUPER 750 · WOMEN SINGLES SEMI',
+      homeTeam: 'PV Sindhu',
+      awayTeam: 'Akane Yamaguchi',
+      homeShort: 'IND',
+      awayShort: 'JPN',
+      homeColor: '#059669',
+      awayColor: '#e11d48',
+    },
+    venues: [
+      {
+        id: 'kd-jadhav-delhi',
+        name: 'KD Jadhav Indoor Badminton Hall',
+        areaTag: 'IGI Complex, New Delhi',
+        hallOrGround: 'BWF Show Court 1 · Emerald Mat',
+        features: 'Draft-Controlled Indoor Dome · 4-Sided Center Cube · Netline VIP',
+        vibe: 'emerald',
+        venueStyle: 'badminton_indoor',
+        distanceKmByArea: {
+          'mumbai-bandra': 21.0,
+          'mumbai-andheri': 22.4,
+          'pune-deccan': 24.0,
+          'bengaluru-indiranagar': 18.5,
+          'delhi-saket': 7.8,
+        },
+        showtimes: ['17:30 Session', '20:00 Prime Court'],
+        tierPrices: { front: 700, mid: 1450, vip: 3100 },
+      },
+      {
+        id: 'worli-badminton-dome',
+        name: 'NSCI Emerald Shuttle Arena',
+        areaTag: 'Worli, Mumbai',
+        hallOrGround: 'Show Court A · Tiered Bowl',
+        features: 'High-Contrast Emerald Mat · Overhead Rig · Courtside Box',
+        vibe: 'cobalt',
+        venueStyle: 'badminton_indoor',
+        distanceKmByArea: {
+          'mumbai-bandra': 6.9,
+          'mumbai-andheri': 12.6,
+          'pune-deccan': 143.0,
+          'bengaluru-indiranagar': 16.0,
+          'delhi-saket': 19.0,
+        },
+        showtimes: ['18:00 Session', '20:30 Prime Court'],
+        tierPrices: { front: 750, mid: 1550, vip: 3400 },
+      },
+    ],
+  },
+  {
+    id: 'pvl-volleyball-clash',
+    title: 'Mumbai Meteors vs Bengaluru Torpedoes',
+    subtitle: 'Pro Volleyball League · Taraflex Two-Tone Court, Net Antennas & Steep Bowl',
+    category: 'Volleyball',
+    venueType: 'volleyball',
+    venueName: 'Koramangala Indoor Stadium · Bengaluru',
+    city: 'Bengaluru',
+    dateLabel: 'Fri, 12 Dec · Prime Spike Night',
+    showtimes: ['19:00 First Serve', '21:00 Match 2'],
+    image: '/src/assets/images/basketball_arena_night_1796548121549.jpg',
+    metaLine: 'Pro Volleyball League · 5 Sets · Indoor Taraflex Show Court',
+    startingPrice: 600,
+    matchMeta: {
+      competition: 'PRO VOLLEYBALL LEAGUE · MATCH 18',
+      homeTeam: 'Bengaluru Torpedoes',
+      awayTeam: 'Mumbai Meteors',
+      homeShort: 'BLR',
+      awayShort: 'MUM',
+      homeColor: '#2563eb',
+      awayColor: '#ea580c',
+    },
+    venues: [
+      {
+        id: 'koramangala-volley-blr',
+        name: 'Koramangala Indoor Volleyball Arena',
+        areaTag: 'Koramangala, Bengaluru',
+        hallOrGround: 'Taraflex Pro Court · Tiered Bowl',
+        features: 'High-Visibility Orange & Blue Court · Net-Line VIP · Overhead Cube',
+        vibe: 'cobalt',
+        venueStyle: 'volleyball_arena',
+        distanceKmByArea: {
+          'mumbai-bandra': 16.0,
+          'mumbai-andheri': 18.0,
+          'pune-deccan': 19.0,
+          'bengaluru-indiranagar': 3.1,
+          'delhi-saket': 18.5,
+        },
+        showtimes: ['19:00 First Serve', '21:00 Match 2'],
+        tierPrices: { front: 600, mid: 1250, vip: 2700 },
+      },
+      {
+        id: 'andheri-volley-arena',
+        name: 'Andheri Pro Volley Dome',
+        areaTag: 'Andheri West, Mumbai',
+        hallOrGround: 'Main Taraflex Court · Enclosed Bowl',
+        features: 'Dual LED Ribbons · Net-Level Viewing Tiers · Acoustic Dome',
+        vibe: 'crimson',
+        venueStyle: 'volleyball_arena',
+        distanceKmByArea: {
+          'mumbai-bandra': 7.4,
+          'mumbai-andheri': 1.3,
+          'pune-deccan': 148.0,
+          'bengaluru-indiranagar': 16.5,
+          'delhi-saket': 20.0,
+        },
+        showtimes: ['19:00 First Serve'],
+        tierPrices: { front: 650, mid: 1350, vip: 2900 },
+      },
+    ],
+  },
+  {
+    id: 'pkl-kabaddi-rivalry-night',
+    title: 'U Mumba vs Puneri Paltan · Maha Derby',
+    subtitle: 'Pro Kabaddi League · High-Contrast Raid Mat, Bonus Lines & Packed Arena Bowl',
+    category: 'Kabaddi',
+    venueType: 'kabaddi',
+    venueName: 'Shree Shiv Chhatrapati Arena · Pune',
+    city: 'Pune',
+    dateLabel: 'Sat, 13 Dec · Triple Panga',
+    showtimes: ['20:00 Raid Kick-off', '21:00 Main Event'],
+    image: '/src/assets/images/concert_arena_show_1796533408837.webp',
+    metaLine: 'Pro Kabaddi Season 11 · Championship Mat · Matside VIP',
+    startingPrice: 650,
+    matchMeta: {
+      competition: 'PRO KABADDI · MAHARASHTRA DERBY',
+      homeTeam: 'Puneri Paltan',
+      awayTeam: 'U Mumba',
+      homeShort: 'PUN',
+      awayShort: 'MUM',
+      homeColor: '#ea580c',
+      awayColor: '#dc2626',
+    },
+    venues: [
+      {
+        id: 'balewadi-kabaddi-pune',
+        name: 'Shree Shiv Chhatrapati Kabaddi Hall',
+        areaTag: 'Balewadi, Pune',
+        hallOrGround: 'PKL Red & Blue Raid Mat · Indoor Bowl',
+        features: 'Baulk & Bonus Line Mat · 4-Sided Raid Clock Cube · Matside VIP',
+        vibe: 'crimson',
+        venueStyle: 'kabaddi_mat',
+        distanceKmByArea: {
+          'mumbai-bandra': 136.0,
+          'mumbai-andheri': 141.0,
+          'pune-deccan': 7.9,
+          'bengaluru-indiranagar': 19.0,
+          'delhi-saket': 22.0,
+        },
+        showtimes: ['20:00 Raid Kick-off', '21:00 Main Event'],
+        tierPrices: { front: 650, mid: 1400, vip: 3100 },
+      },
+      {
+        id: 'dome-svp-kabaddi-mumbai',
+        name: 'Dome SVP Kabaddi Fortress',
+        areaTag: 'Worli, Mumbai',
+        hallOrGround: 'Pro Raid Mat · Full 360° Tiers',
+        features: 'Full Arena Lighting · Raid Timer Podium · Steep Lower Stands',
+        vibe: 'cobalt',
+        venueStyle: 'kabaddi_mat',
+        distanceKmByArea: {
+          'mumbai-bandra': 6.6,
+          'mumbai-andheri': 12.2,
+          'pune-deccan': 142.0,
+          'bengaluru-indiranagar': 17.0,
+          'delhi-saket': 19.5,
+        },
+        showtimes: ['20:00 Raid Kick-off'],
+        tierPrices: { front: 700, mid: 1500, vip: 3300 },
       },
     ],
   },

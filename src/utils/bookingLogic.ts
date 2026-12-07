@@ -442,6 +442,34 @@ export function getVenueTiers(
       { key: 'upper', label: 'Upper Deck', shortLabel: 'Upper', price: customPrices?.front ?? 800 },
     ];
   }
+  if (venueType === 'tennis') {
+    return [
+      { key: 'vip', label: 'Baseline VIP Box', shortLabel: 'Baseline VIP', price: customPrices?.vip ?? 4600 },
+      { key: 'lower', label: 'Lower Center Court', shortLabel: 'Lower Bowl', price: customPrices?.mid ?? 2100 },
+      { key: 'upper', label: 'Upper Canopy Ring', shortLabel: 'Upper Ring', price: customPrices?.front ?? 950 },
+    ];
+  }
+  if (venueType === 'badminton') {
+    return [
+      { key: 'vip', label: 'Netline VIP', shortLabel: 'Netline VIP', price: customPrices?.vip ?? 3100 },
+      { key: 'lower', label: 'Lower Court Bowl', shortLabel: 'Lower Bowl', price: customPrices?.mid ?? 1450 },
+      { key: 'upper', label: 'Upper Deck', shortLabel: 'Upper', price: customPrices?.front ?? 700 },
+    ];
+  }
+  if (venueType === 'volleyball') {
+    return [
+      { key: 'vip', label: 'Courtside VIP', shortLabel: 'Courtside', price: customPrices?.vip ?? 2700 },
+      { key: 'lower', label: 'Lower Sideline', shortLabel: 'Lower', price: customPrices?.mid ?? 1250 },
+      { key: 'upper', label: 'Upper Deck', shortLabel: 'Upper', price: customPrices?.front ?? 600 },
+    ];
+  }
+  if (venueType === 'kabaddi') {
+    return [
+      { key: 'vip', label: 'Matside VIP', shortLabel: 'Matside VIP', price: customPrices?.vip ?? 3100 },
+      { key: 'lower', label: 'Lower Raid Bowl', shortLabel: 'Lower Bowl', price: customPrices?.mid ?? 1400 },
+      { key: 'upper', label: 'Upper Gallery', shortLabel: 'Upper', price: customPrices?.front ?? 650 },
+    ];
+  }
   return [
     { key: 'vip', label: 'VIP Floor', shortLabel: 'VIP', price: customPrices?.vip ?? 2500 },
     { key: 'lower', label: 'Lower Bowl', shortLabel: 'Lower', price: customPrices?.mid ?? 1200 },
@@ -485,6 +513,38 @@ export function getVenueCameraLabels(venueType: VenueType): {
       front: 'Courtside View',
       sightline: 'View from Selected Seat',
       focusTarget: [0, 1.4, 0],
+    };
+  }
+  if (venueType === 'tennis') {
+    return {
+      overview: 'Center Court View',
+      front: 'Netline View',
+      sightline: 'View from Selected Seat',
+      focusTarget: [0, 0.9, 0],
+    };
+  }
+  if (venueType === 'badminton') {
+    return {
+      overview: 'Shuttle Arena View',
+      front: 'Net & Service View',
+      sightline: 'View from Selected Seat',
+      focusTarget: [0, 1.2, 0],
+    };
+  }
+  if (venueType === 'volleyball') {
+    return {
+      overview: 'Court Overview',
+      front: 'Attack Zone View',
+      sightline: 'View from Selected Seat',
+      focusTarget: [0, 1.5, 0],
+    };
+  }
+  if (venueType === 'kabaddi') {
+    return {
+      overview: 'Raid Mat Overview',
+      front: 'Matside View',
+      sightline: 'View from Selected Seat',
+      focusTarget: [0, 0.8, 0],
     };
   }
   return {
@@ -710,10 +770,10 @@ function generateCricketSeats(
   const seats: SeatData[] = [];
   for (const ring of rings) {
     for (let i = 0; i < ring.count; i++) {
-      // Leave narrow sightscreen walkways at true North/South (+Z/-Z)
+      // Leave narrow sightscreen walkways at true North/South (+Z/-Z), scaled to match true oval geometry (1.18 x 0.94)
       const angle = (i / ring.count) * Math.PI * 2 + 0.08;
-      const x = Math.sin(angle) * ring.radius;
-      const z = Math.cos(angle) * ring.radius;
+      const x = Math.sin(angle) * ring.radius * 1.18;
+      const z = Math.cos(angle) * ring.radius * 0.94;
       seats.push({
         id: `${ring.prefix}-${ring.row}${i + 1}`,
         section: ring.section,
@@ -738,16 +798,19 @@ function generateCricketSeats(
   );
 }
 
-function generateBasketballSeats(
+function generateCourtSeats(
+  venueType: 'basketball' | 'tennis' | 'badminton' | 'volleyball' | 'kabaddi',
   seedKey: string,
   bookedIds: ReadonlySet<string>,
   customPrices?: TierPrices,
   targetCount?: number
 ): SeatData[] {
-  const courtFocus: [number, number, number] = [0, 1.5, 0];
-  const vipP = customPrices?.vip ?? 3600;
-  const lowerP = customPrices?.mid ?? 1600;
-  const upperP = customPrices?.front ?? 800;
+  const courtFocus: [number, number, number] = [0, 1.4, 0];
+  const tiers = getVenueTiers(venueType, customPrices);
+  const vipTier = tiers.find((t) => t.key === 'vip') ?? tiers[0];
+  const lowerTier = tiers.find((t) => t.key === 'lower') ?? tiers[1];
+  const upperTier = tiers.find((t) => t.key === 'upper') ?? tiers[2];
+
   const mult =
     typeof targetCount === 'number' && targetCount > 192
       ? Math.min(2.2, targetCount / 192)
@@ -756,11 +819,11 @@ function generateBasketballSeats(
   const seats: SeatData[] = [];
 
   const sideRows = [
-    { label: 'A', distZ: 10.4, y: 0.45, section: 'Courtside VIP', tierKey: 'vip', price: vipP, wingCount: scaleWing(6) },
-    { label: 'B', distZ: 12.6, y: 1.5, section: 'Lower Bowl', tierKey: 'lower', price: lowerP, wingCount: scaleWing(6) },
-    { label: 'C', distZ: 14.7, y: 2.55, section: 'Lower Bowl', tierKey: 'lower', price: lowerP, wingCount: scaleWing(7) },
-    { label: 'D', distZ: 17.8, y: 4.5, section: 'Upper Deck', tierKey: 'upper', price: upperP, wingCount: scaleWing(7) },
-    { label: 'E', distZ: 20.0, y: 5.7, section: 'Upper Deck', tierKey: 'upper', price: upperP, wingCount: scaleWing(8) },
+    { label: 'A', distZ: 10.4, y: 0.45, section: vipTier.label, tierKey: 'vip', price: vipTier.price, wingCount: scaleWing(6) },
+    { label: 'B', distZ: 12.6, y: 1.5, section: lowerTier.label, tierKey: 'lower', price: lowerTier.price, wingCount: scaleWing(6) },
+    { label: 'C', distZ: 14.7, y: 2.55, section: lowerTier.label, tierKey: 'lower', price: lowerTier.price, wingCount: scaleWing(7) },
+    { label: 'D', distZ: 17.8, y: 4.5, section: upperTier.label, tierKey: 'upper', price: upperTier.price, wingCount: scaleWing(7) },
+    { label: 'E', distZ: 20.0, y: 5.7, section: upperTier.label, tierKey: 'upper', price: upperTier.price, wingCount: scaleWing(8) },
   ];
 
   for (const side of [{ prefix: 'NTH', signZ: -1 }, { prefix: 'STH', signZ: 1 }]) {
@@ -788,10 +851,10 @@ function generateBasketballSeats(
   }
 
   const baseRows = [
-    { label: 'A', distX: 16.0, y: 0.45, section: 'Courtside VIP', tierKey: 'vip', price: vipP, wingCount: scaleWing(3) },
-    { label: 'B', distX: 18.2, y: 1.5, section: 'Lower Bowl', tierKey: 'lower', price: lowerP, wingCount: scaleWing(4) },
-    { label: 'C', distX: 20.3, y: 2.55, section: 'Lower Bowl', tierKey: 'lower', price: lowerP, wingCount: scaleWing(4) },
-    { label: 'D', distX: 23.4, y: 4.5, section: 'Upper Deck', tierKey: 'upper', price: upperP, wingCount: scaleWing(5) },
+    { label: 'A', distX: 16.0, y: 0.45, section: vipTier.label, tierKey: 'vip', price: vipTier.price, wingCount: scaleWing(3) },
+    { label: 'B', distX: 18.2, y: 1.5, section: lowerTier.label, tierKey: 'lower', price: lowerTier.price, wingCount: scaleWing(4) },
+    { label: 'C', distX: 20.3, y: 2.55, section: lowerTier.label, tierKey: 'lower', price: lowerTier.price, wingCount: scaleWing(4) },
+    { label: 'D', distX: 23.4, y: 4.5, section: upperTier.label, tierKey: 'upper', price: upperTier.price, wingCount: scaleWing(5) },
   ];
 
   for (const side of [{ prefix: 'WST', signX: -1 }, { prefix: 'EST', signX: 1 }]) {
@@ -944,8 +1007,14 @@ export function generateVenueSeats(
   if (venueType === 'cricket') {
     return generateCricketSeats(seedKey, bookedIds, customPrices, seatCount);
   }
-  if (venueType === 'basketball') {
-    return generateBasketballSeats(seedKey, bookedIds, customPrices, seatCount);
+  if (
+    venueType === 'basketball' ||
+    venueType === 'tennis' ||
+    venueType === 'badminton' ||
+    venueType === 'volleyball' ||
+    venueType === 'kabaddi'
+  ) {
+    return generateCourtSeats(venueType, seedKey, bookedIds, customPrices, seatCount);
   }
   return generateShowSeats(seedKey, bookedIds, customPrices, seatCount);
 }

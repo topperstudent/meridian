@@ -102,14 +102,27 @@ export default function VenuePickerModal({
       ? 'Select Cricket Stadium & City'
       : event.venueType === 'basketball'
       ? 'Select Basketball Court & City'
+      : event.venueType === 'tennis'
+      ? 'Select Tennis Court & City'
+      : event.venueType === 'badminton'
+      ? 'Select Badminton Hall & City'
+      : event.venueType === 'volleyball'
+      ? 'Select Volleyball Court & City'
+      : event.venueType === 'kabaddi'
+      ? 'Select Kabaddi Arena & City'
       : 'Nearby Live Arenas';
 
   const ctaColor =
     event.venueType === 'cinema'
       ? 'bg-rose-600 hover:bg-rose-500 text-white'
-      : event.venueType === 'football' || event.venueType === 'cricket'
+      : event.venueType === 'football' ||
+        event.venueType === 'cricket' ||
+        event.venueType === 'badminton' ||
+        event.venueType === 'tennis'
       ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-      : event.venueType === 'basketball'
+      : event.venueType === 'basketball' ||
+        event.venueType === 'volleyball' ||
+        event.venueType === 'kabaddi'
       ? 'bg-orange-600 hover:bg-orange-500 text-white'
       : 'bg-blue-600 hover:bg-blue-500 text-white';
 

@@ -17,6 +17,10 @@ const VALID_VENUE_STYLES: ReadonlySet<VenueStyleKey> = new Set([
   'box_stadium',
   'cricket_day',
   'hoops_dome',
+  'tennis_open',
+  'badminton_indoor',
+  'volleyball_arena',
+  'kabaddi_mat',
   'concert_bowl',
 ]);
 import {
@@ -580,7 +584,17 @@ export class PartnerListingService {
     } else {
       const category: EventCategory =
         input.category &&
-        ['Movies', 'Football', 'Cricket', 'Basketball', 'Shows'].includes(input.category)
+        [
+          'Movies',
+          'Football',
+          'Cricket',
+          'Basketball',
+          'Tennis',
+          'Badminton',
+          'Volleyball',
+          'Kabaddi',
+          'Shows',
+        ].includes(input.category)
           ? input.category
           : 'Movies';
       const title = typeof input.title === 'string' ? input.title.trim() : '';
@@ -594,7 +608,15 @@ export class PartnerListingService {
       const minP = Math.min(tierCheck.clean.front, tierCheck.clean.mid, tierCheck.clean.vip);
 
       let matchMeta: EventItem['matchMeta'];
-      if (venueType === 'football' || venueType === 'basketball' || venueType === 'cricket') {
+      if (
+        venueType === 'football' ||
+        venueType === 'basketball' ||
+        venueType === 'cricket' ||
+        venueType === 'tennis' ||
+        venueType === 'badminton' ||
+        venueType === 'volleyball' ||
+        venueType === 'kabaddi'
+      ) {
         const parts = title.split(/\s+vs\s+/i);
         const home = (input.homeTeam || parts[0] || 'Home Squad').trim().slice(0, 28);
         const away = (input.awayTeam || parts[1] || 'Visitors').trim().slice(0, 28);
@@ -604,14 +626,26 @@ export class PartnerListingService {
               ? 'PRO HARDWOOD SERIES · LIVE FIXTURE'
               : venueType === 'cricket'
               ? 'CRICKET STADIUM SERIES · LIVE FIXTURE'
+              : venueType === 'tennis'
+              ? 'CENTER COURT TENNIS · LIVE MATCH'
+              : venueType === 'badminton'
+              ? 'BWF BADMINTON SERIES · SHOW COURT'
+              : venueType === 'volleyball'
+              ? 'PRO VOLLEYBALL · LIVE MATCH'
+              : venueType === 'kabaddi'
+              ? 'PRO KABADDI LEAGUE · LIVE RAID'
               : 'PARTNER MATCHDAY · FLOODLIGHT FIXTURE',
           homeTeam: home,
           awayTeam: away,
           homeShort: home.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'HOME',
           awayShort: away.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'AWAY',
-          homeColor: '#0284c7',
+          homeColor: venueType === 'badminton' ? '#059669' : '#0284c7',
           awayColor:
-            venueType === 'basketball' ? '#ea580c' : venueType === 'cricket' ? '#eab308' : '#e11d48',
+            venueType === 'basketball' || venueType === 'volleyball'
+              ? '#ea580c'
+              : venueType === 'cricket'
+              ? '#eab308'
+              : '#e11d48',
         };
       }
 

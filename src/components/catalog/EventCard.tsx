@@ -11,17 +11,32 @@ interface EventCardProps {
 }
 
 function getDisplayCategoryLabel(category: EventCategory): string {
-  if (category === 'Football') return 'Sports · Football';
-  if (category === 'Cricket') return 'Sports · Cricket';
-  if (category === 'Basketball') return 'Sports · Basketball';
+  if (
+    category === 'Football' ||
+    category === 'Cricket' ||
+    category === 'Basketball' ||
+    category === 'Tennis' ||
+    category === 'Badminton' ||
+    category === 'Volleyball' ||
+    category === 'Kabaddi'
+  ) {
+    return `Sports · ${category}`;
+  }
   return category;
 }
 
 function CategoryIcon({ category }: { category: EventCategory }) {
   if (category === 'Movies') return <Film className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />;
   if (category === 'Football') return <Trophy className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />;
-  if (category === 'Cricket') return <Trophy className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />;
-  if (category === 'Basketball') return <Trophy className="h-3.5 w-3.5 text-orange-400" aria-hidden="true" />;
+  if (category === 'Cricket' || category === 'Tennis' || category === 'Volleyball') {
+    return <Trophy className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />;
+  }
+  if (category === 'Basketball' || category === 'Kabaddi') {
+    return <Trophy className="h-3.5 w-3.5 text-orange-400" aria-hidden="true" />;
+  }
+  if (category === 'Badminton') {
+    return <Trophy className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />;
+  }
   return <Music className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />;
 }
 
@@ -34,7 +49,12 @@ function getCategoryStyle(category: EventCategory) {
       pinClass: 'text-rose-600',
     };
   }
-  if (category === 'Football' || category === 'Cricket') {
+  if (
+    category === 'Football' ||
+    category === 'Cricket' ||
+    category === 'Badminton' ||
+    category === 'Tennis'
+  ) {
     return {
       topStripe: 'bg-gradient-to-r from-emerald-600 via-teal-500 to-sky-500',
       buttonClass: 'bg-emerald-600 hover:bg-emerald-500 text-white focus-visible:outline-emerald-600',
@@ -42,7 +62,7 @@ function getCategoryStyle(category: EventCategory) {
       pinClass: 'text-emerald-600',
     };
   }
-  if (category === 'Basketball') {
+  if (category === 'Basketball' || category === 'Volleyball' || category === 'Kabaddi') {
     return {
       topStripe: 'bg-gradient-to-r from-orange-500 via-amber-500 to-rose-600',
       buttonClass: 'bg-orange-600 hover:bg-orange-500 text-white focus-visible:outline-orange-600',
@@ -74,6 +94,14 @@ export default function EventCard({
       ? 'Cricket Stadiums'
       : event.venueType === 'basketball'
       ? 'Hoops Arenas'
+      : event.venueType === 'tennis'
+      ? 'Tennis Courts'
+      : event.venueType === 'badminton'
+      ? 'Shuttle Halls'
+      : event.venueType === 'volleyball'
+      ? 'Volley Arenas'
+      : event.venueType === 'kabaddi'
+      ? 'Kabaddi Mats'
       : 'Arena Venues';
   const nounSingular =
     event.venueType === 'cinema'
@@ -82,8 +110,13 @@ export default function EventCard({
       ? 'ground'
       : event.venueType === 'cricket'
       ? 'stadium'
-      : event.venueType === 'basketball'
+      : event.venueType === 'basketball' ||
+        event.venueType === 'tennis' ||
+        event.venueType === 'badminton' ||
+        event.venueType === 'volleyball'
       ? 'court'
+      : event.venueType === 'kabaddi'
+      ? 'mat arena'
       : 'arena';
   const nounPlural = `${nounSingular}s`;
 

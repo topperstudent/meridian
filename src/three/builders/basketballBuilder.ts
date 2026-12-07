@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import type { EventItem, VenueLocationOption } from '../../data/events';
 import type { SeatData } from '../../utils/bookingLogic';
+import {
+  buildCrowdCluster,
+  sampleEllipticalRingSlots,
+  sampleLineSlots,
+  type CrowdSlot,
+} from '../crowdSystem';
 import { addSeatMeshes } from '../seatGeometries';
 import {
   createArenaFloorTexture,
@@ -19,7 +25,9 @@ export function buildBasketballScene(
   seats: SeatData[],
   isSoftwareGl: boolean,
   maxAnisotropy: number,
-  venueChoice?: VenueLocationOption
+  venueChoice?: VenueLocationOption,
+  qualityMode: 'hd' | 'eco' = 'hd',
+  presentationMode: 'crowd' | 'seats' = 'crowd'
 ): BuiltVenueScene {
   const match = event.matchMeta ?? {
     competition: 'PRO HARDWOOD SERIES',
@@ -32,19 +40,20 @@ export function buildBasketballScene(
   };
   const arenaName = venueChoice?.name ?? event.venueName;
   const arenaArea = venueChoice?.areaTag ?? event.city;
+  const isLite = isSoftwareGl || qualityMode === 'eco';
 
-  const hemi = new THREE.HemisphereLight(0xfde68a, 0x070c16, 0.46);
+  const hemi = new THREE.HemisphereLight(0xfde68a, 0x070c16, 0.54);
   root.add(hemi);
 
-  const key = new THREE.DirectionalLight(0xfff7ed, 0.84);
+  const key = new THREE.DirectionalLight(0xfff7ed, 0.94);
   key.position.set(16, 34, 20);
   root.add(key);
 
-  const fill = new THREE.DirectionalLight(0x93c5fd, 0.36);
+  const fill = new THREE.DirectionalLight(0x93c5fd, 0.42);
   fill.position.set(-18, 28, -16);
   root.add(fill);
 
-  const courtPulseLight = new THREE.PointLight(0xfbbf24, 16, 34, 1.45);
+  const courtPulseLight = new THREE.PointLight(0xfbbf24, 18, 36, 1.45);
   courtPulseLight.position.set(0, 8.8, 0);
   root.add(courtPulseLight);
 
@@ -57,7 +66,7 @@ export function buildBasketballScene(
     roughness: 0.58,
     metalness: 0.22,
   });
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(82, 72), floorMat);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(86, 76), floorMat);
   floor.rotation.x = -Math.PI / 2;
   root.add(floor);
 
@@ -72,15 +81,15 @@ export function buildBasketballScene(
   const courtMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: courtTex,
-    roughness: 0.24,
-    metalness: 0.14,
+    roughness: 0.22,
+    metalness: 0.16,
   });
   const court = new THREE.Mesh(new THREE.PlaneGeometry(26.4, 15.0), courtMat);
   court.rotation.x = -Math.PI / 2;
   court.position.y = 0.04;
   root.add(court);
 
-  // Scorer's table & Courtside team benches along North sideline (inside distZ = 10.4)
+  // Scorer's table & Courtside team benches along North sideline
   const benchMat = new THREE.MeshStandardMaterial({
     color: 0x0f172a,
     roughness: 0.35,
@@ -153,10 +162,7 @@ export function buildBasketballScene(
     metalness: 0.72,
     roughness: 0.28,
   });
-  const padMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    roughness: 0.65,
-  });
+  const padMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.65 });
   const glassMat = new THREE.MeshStandardMaterial({
     color: 0xe0f2fe,
     transparent: true,
@@ -244,17 +250,42 @@ export function buildBasketballScene(
     root.add(shotClock);
   });
 
-  // Overhead Arena Catwalk & 4-Sided Hanging Jumbotron Cube
+  // Enclosed Indoor Arena Roof Structural Trusses & Catwalk Ring
   const trussMat = new THREE.MeshStandardMaterial({
     color: 0x334155,
-    metalness: 0.8,
+    metalness: 0.82,
     roughness: 0.28,
   });
+  const roofShellMat = new THREE.MeshStandardMaterial({
+    color: 0x0b1120,
+    roughness: 0.88,
+    metalness: 0.16,
+    side: THREE.DoubleSide,
+  });
+
+  const roofRim = new THREE.Mesh(new THREE.RingGeometry(15.2, 31.5, 48), roofShellMat);
+  roofRim.rotation.x = -Math.PI / 2;
+  roofRim.scale.set(1.15, 0.92, 1);
+  roofRim.position.set(0, 14.8, 0);
+  root.add(roofRim);
+
+  for (let gx = -20; gx <= 20; gx += 8) {
+    const truss = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.48, 44), trussMat);
+    truss.position.set(gx, 14.5, 0);
+    root.add(truss);
+  }
+  for (let gz = -16; gz <= 16; gz += 8) {
+    const crossTruss = new THREE.Mesh(new THREE.BoxGeometry(52, 0.42, 0.28), trussMat);
+    crossTruss.position.set(0, 14.5, gz);
+    root.add(crossTruss);
+  }
+
   const catwalkRing = new THREE.Mesh(new THREE.TorusGeometry(10.5, 0.28, 10, 48), trussMat);
   catwalkRing.rotation.x = Math.PI / 2;
   catwalkRing.position.set(0, 14.2, 0);
   root.add(catwalkRing);
 
+  // Hanging 4-Sided Jumbotron Cube
   const scoreboardTex = createMatchScoreboardTexture(maxAnisotropy, {
     competition: match.competition,
     homeShort: match.homeShort,
@@ -268,11 +299,7 @@ export function buildBasketballScene(
 
   const jumbotronCore = new THREE.Mesh(
     new THREE.BoxGeometry(6.8, 3.6, 6.8),
-    new THREE.MeshStandardMaterial({
-      color: 0x0b101b,
-      metalness: 0.72,
-      roughness: 0.3,
-    })
+    new THREE.MeshStandardMaterial({ color: 0x0b101b, metalness: 0.72, roughness: 0.3 })
   );
   jumbotronCore.position.set(0, 10.6, 0);
   root.add(jumbotronCore);
@@ -323,11 +350,11 @@ export function buildBasketballScene(
     });
   });
 
-  // Volumetric 4D Spotlights around the catwalk ring
+  // Volumetric 4D Spotlights
   const coneMatOrange = new THREE.MeshBasicMaterial({
     color: 0xfb923c,
     transparent: true,
-    opacity: 0.042,
+    opacity: 0.04,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -335,7 +362,7 @@ export function buildBasketballScene(
   const coneMatCyan = new THREE.MeshBasicMaterial({
     color: 0x38bdf8,
     transparent: true,
-    opacity: 0.042,
+    opacity: 0.04,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -355,7 +382,7 @@ export function buildBasketballScene(
     root.add(cone);
   }
 
-  // Tiered Bowl Risers matching generateBasketballSeats coordinates
+  // Dense Compact Indoor Bowl Risers + Corner Wedges + Upper Gallery
   const standMat = new THREE.MeshStandardMaterial({
     color: 0x131b2e,
     roughness: 0.78,
@@ -367,19 +394,25 @@ export function buildBasketballScene(
     emissiveIntensity: 0.7,
     roughness: 0.25,
   });
+  const vomitoryMat = new THREE.MeshStandardMaterial({ color: 0x05080f, roughness: 0.92 });
 
   const sideSteps = [
     { distZ: 10.4, y: 0.45, depth: 2.0 },
-    { distZ: 12.6, y: 1.5, depth: 2.1 },
-    { distZ: 14.7, y: 2.55, depth: 2.1 },
-    { distZ: 17.8, y: 4.5, depth: 2.2 },
-    { distZ: 20.0, y: 5.7, depth: 2.2 },
+    { distZ: 11.5, y: 0.98, depth: 1.4 },
+    { distZ: 12.6, y: 1.5, depth: 1.9 },
+    { distZ: 13.7, y: 2.02, depth: 1.4 },
+    { distZ: 14.7, y: 2.55, depth: 1.9 },
+    { distZ: 16.5, y: 3.7, depth: 1.6 },
+    { distZ: 17.8, y: 4.5, depth: 2.0 },
+    { distZ: 19.0, y: 5.1, depth: 1.5 },
+    { distZ: 20.0, y: 5.7, depth: 2.0 },
+    { distZ: 21.1, y: 6.35, depth: 1.8 },
   ];
   const sideStepGeos = sideSteps.map(
-    (step) => new THREE.BoxGeometry(27.8, step.y, step.depth)
+    (step) => new THREE.BoxGeometry(31.6, step.y, step.depth)
   );
-  const backWallGeo = new THREE.BoxGeometry(28.6, 7.8, 0.65);
-  const sideFasciaGeo = new THREE.BoxGeometry(27.8, 0.16, 0.16);
+  const backWallGeo = new THREE.BoxGeometry(33.2, 14.8, 0.75);
+  const sideFasciaGeo = new THREE.BoxGeometry(31.6, 0.18, 0.16);
 
   [-1, 1].forEach((sz) => {
     sideSteps.forEach((step, idx) => {
@@ -389,25 +422,35 @@ export function buildBasketballScene(
     });
 
     const backWall = new THREE.Mesh(backWallGeo, standMat);
-    backWall.position.set(0, 3.9, sz * 21.5);
+    backWall.position.set(0, 7.4, sz * 22.4);
     root.add(backWall);
 
     const fascia = new THREE.Mesh(sideFasciaGeo, fasciaMat);
     fascia.position.set(0, 3.65, sz * 16.65);
     root.add(fascia);
+
+    [-10, 0, 10].forEach((vx) => {
+      const portal = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.35, 0.8), vomitoryMat);
+      portal.position.set(vx, 3.9, sz * 16.2);
+      root.add(portal);
+    });
   });
 
   const baseSteps = [
     { distX: 16.0, y: 0.45, depth: 2.0 },
-    { distX: 18.2, y: 1.5, depth: 2.1 },
-    { distX: 20.3, y: 2.55, depth: 2.1 },
-    { distX: 23.4, y: 4.5, depth: 2.2 },
+    { distX: 17.1, y: 0.98, depth: 1.4 },
+    { distX: 18.2, y: 1.5, depth: 1.9 },
+    { distX: 19.3, y: 2.02, depth: 1.4 },
+    { distX: 20.3, y: 2.55, depth: 1.9 },
+    { distX: 22.0, y: 3.7, depth: 1.6 },
+    { distX: 23.4, y: 4.5, depth: 2.0 },
+    { distX: 24.6, y: 5.15, depth: 1.8 },
   ];
   const baseStepGeos = baseSteps.map(
-    (step) => new THREE.BoxGeometry(step.depth, step.y, 17.6)
+    (step) => new THREE.BoxGeometry(step.depth, step.y, 20.8)
   );
-  const endWallGeo = new THREE.BoxGeometry(0.65, 6.8, 18.4);
-  const baseFasciaGeo = new THREE.BoxGeometry(0.16, 0.16, 17.6);
+  const endWallGeo = new THREE.BoxGeometry(0.75, 14.8, 22.4);
+  const baseFasciaGeo = new THREE.BoxGeometry(0.16, 0.18, 20.8);
 
   [-1, 1].forEach((sx) => {
     baseSteps.forEach((step, idx) => {
@@ -417,13 +460,105 @@ export function buildBasketballScene(
     });
 
     const endWall = new THREE.Mesh(endWallGeo, standMat);
-    endWall.position.set(sx * 24.9, 3.4, 0);
+    endWall.position.set(sx * 25.8, 7.4, 0);
     root.add(endWall);
 
     const fascia = new THREE.Mesh(baseFasciaGeo, fasciaMat);
     fascia.position.set(sx * 22.25, 3.65, 0);
     root.add(fascia);
   });
+
+  // Corner bowl connectors for enclosed basketball arena cauldron
+  [
+    [18.8, 12.8, Math.PI * 0.25],
+    [-18.8, 12.8, -Math.PI * 0.25],
+    [18.8, -12.8, Math.PI * 0.75],
+    [-18.8, -12.8, -Math.PI * 0.75],
+  ].forEach(([cx, cz, rot]) => {
+    const cornerSlab = new THREE.Mesh(new THREE.BoxGeometry(8.8, 5.2, 8.2), standMat);
+    cornerSlab.position.set(cx, 2.6, cz);
+    cornerSlab.rotation.y = rot;
+    root.add(cornerSlab);
+  });
+
+  // Dense 3,200+ Instanced Arena Shell Seats & Cheering Spectators
+  const spacing = isLite ? 0.88 : 0.64;
+  const crowdSlots: CrowdSlot[] = [];
+
+  [-1, 1].forEach((sz) => {
+    for (const step of sideSteps) {
+      crowdSlots.push(
+        ...sampleLineSlots({
+          x0: -15.2,
+          x1: 15.2,
+          z0: sz * step.distZ,
+          z1: sz * step.distZ,
+          y: step.y,
+          spacing,
+          aisleEvery: isLite ? 10 : 14,
+          seatColorHex: 0x1e3a5f,
+          occupancyBias: step.distZ > 15 ? 0.04 : 0.01,
+        })
+      );
+    }
+  });
+
+  [-1, 1].forEach((sx) => {
+    for (const step of baseSteps) {
+      crowdSlots.push(
+        ...sampleLineSlots({
+          x0: sx * step.distX,
+          x1: sx * step.distX,
+          z0: -9.8,
+          z1: 9.8,
+          y: step.y,
+          spacing,
+          aisleEvery: isLite ? 9 : 12,
+          seatColorHex: 0x1e3a5f,
+          occupancyBias: step.distX > 20 ? 0.04 : 0,
+        })
+      );
+    }
+  });
+
+  const cornerAngles: Array<[number, number]> = [
+    [0.14, 0.58],
+    [Math.PI * 0.5 + 0.14, Math.PI * 0.5 + 0.58],
+    [Math.PI + 0.14, Math.PI + 0.58],
+    [Math.PI * 1.5 + 0.14, Math.PI * 1.5 + 0.58],
+  ];
+  for (let rIdx = 0; rIdx < 6; rIdx++) {
+    for (const [startA, endA] of cornerAngles) {
+      crowdSlots.push(
+        ...sampleEllipticalRingSlots({
+          radiusX: 19.6 + rIdx * 1.15,
+          radiusZ: 14.0 + rIdx * 1.05,
+          y: 1.2 + rIdx * 0.68,
+          startRad: startA,
+          endRad: endA,
+          spacing: spacing * 1.05,
+          aisleEvery: 12,
+          seatColorHex: 0x264b77,
+          occupancyBias: 0.04,
+        })
+      );
+    }
+  }
+
+  const homeColorHex = new THREE.Color(match.homeColor).getHex();
+  const awayColorHex = new THREE.Color(match.awayColor).getHex();
+  const crowd = buildCrowdCluster({
+    slots: crowdSlots,
+    interactiveSeats: seats,
+    baseSeatColor: 0x1e3a5f,
+    altSeatColor: 0x0f172a,
+    teamColors: [homeColorHex, awayColorHex],
+    occupancy: 0.89,
+    seed: 5511 + event.id.length * 19,
+  });
+  crowd.setPresentationMode(presentationMode);
+  root.add(crowd.group);
+  disposables.push(crowd);
 
   const { seatMeshes, seatsById } = addSeatMeshes(
     root,
@@ -437,9 +572,14 @@ export function buildBasketballScene(
     root,
     seatMeshes,
     seatsById,
+    crowdStats: {
+      totalVisualSeats: crowd.totalVisualSeats + seatMeshes.length,
+      totalSpectators: crowd.totalSpectators,
+    },
+    setPresentationMode: (mode) => crowd.setPresentationMode(mode),
     presets: {
       overview: {
-        position: new THREE.Vector3(20, 21, 26),
+        position: new THREE.Vector3(19, 19.5, 25),
         target: new THREE.Vector3(0, 1.4, 0),
       },
       front: {

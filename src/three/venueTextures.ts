@@ -235,13 +235,15 @@ export function createCricketOutfieldTexture(maxAnisotropy: number): THREE.Canva
   ctx.arc(cx, cy, 224, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Center 22-yard cricket pitch strip + practice strips
+  // Center wicket square (active 22-yard pitch + side practice strips)
+  ctx.fillStyle = '#a7b86f';
+  ctx.fillRect(cx - 46, cy - 84, 92, 168);
   ctx.fillStyle = '#c8ad7f';
-  ctx.fillRect(cx - 24, cy - 82, 48, 164);
-  ctx.fillStyle = '#d6be92';
-  ctx.fillRect(cx - 12, cy - 82, 24, 164);
+  ctx.fillRect(cx - 26, cy - 84, 52, 168);
+  ctx.fillStyle = '#d8c296';
+  ctx.fillRect(cx - 12, cy - 84, 24, 168);
 
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
   ctx.lineWidth = 2.5;
   ctx.strokeRect(cx - 12, cy - 68, 24, 136);
   // Popping creases top & bottom
@@ -251,6 +253,11 @@ export function createCricketOutfieldTexture(maxAnisotropy: number): THREE.Canva
   ctx.moveTo(cx - 22, cy + 52);
   ctx.lineTo(cx + 22, cy + 52);
   ctx.stroke();
+
+  // Subtle crease guard lines & sightline wear
+  ctx.fillStyle = 'rgba(139, 92, 42, 0.14)';
+  ctx.fillRect(cx - 9, cy - 62, 18, 22);
+  ctx.fillRect(cx - 9, cy + 40, 18, 22);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -879,4 +886,308 @@ export function createBasketballCourtTexture(
   tex.anisotropy = maxAnisotropy;
   return tex;
 }
+
+export function createTennisCourtTexture(
+  maxAnisotropy: number,
+  surface: 'hard_blue' | 'clay' | 'grass' = 'hard_blue',
+  groundLabel = 'MERIDIAN GRAND SLAM'
+): THREE.CanvasTexture {
+  const cw = 1280;
+  const ch = 700;
+  const w = 2048;
+  const h = 1120;
+  const canvas = document.createElement('canvas');
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(cw / w, ch / h);
+
+  const outerColor =
+    surface === 'clay' ? '#7c2d12' : surface === 'grass' ? '#14532d' : '#163c6e';
+  const innerColor =
+    surface === 'clay' ? '#c2410c' : surface === 'grass' ? '#16803c' : '#2563eb';
+
+  ctx.fillStyle = outerColor;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle surface grain
+  ctx.fillStyle = 'rgba(255,255,255,0.025)';
+  for (let y = 0; y < h; y += 8) {
+    ctx.fillRect(0, y, w, 2);
+  }
+
+  const padX = 240;
+  const padY = 175;
+  const courtW = w - padX * 2;
+  const courtH = h - padY * 2;
+  const alleyH = 98;
+  const svcW = courtW * 0.27;
+  const cx = w / 2;
+  const cy = h / 2;
+
+  ctx.fillStyle = innerColor;
+  ctx.fillRect(padX, padY, courtW, courtH);
+
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.96)';
+  ctx.lineWidth = 7;
+
+  // Outer doubles lines
+  ctx.strokeRect(padX, padY, courtW, courtH);
+  // Singles lines
+  ctx.beginPath();
+  ctx.moveTo(padX, padY + alleyH);
+  ctx.lineTo(padX + courtW, padY + alleyH);
+  ctx.moveTo(padX, padY + courtH - alleyH);
+  ctx.lineTo(padX + courtW, padY + courtH - alleyH);
+  // Center net line
+  ctx.moveTo(cx, padY - 12);
+  ctx.lineTo(cx, padY + courtH + 12);
+  // Service lines
+  ctx.moveTo(cx - svcW, padY + alleyH);
+  ctx.lineTo(cx - svcW, padY + courtH - alleyH);
+  ctx.moveTo(cx + svcW, padY + alleyH);
+  ctx.lineTo(cx + svcW, padY + courtH - alleyH);
+  // Center service line
+  ctx.moveTo(cx - svcW, cy);
+  ctx.lineTo(cx + svcW, cy);
+  // Center baseline ticks
+  ctx.moveTo(padX, cy);
+  ctx.lineTo(padX + 24, cy);
+  ctx.moveTo(padX + courtW - 24, cy);
+  ctx.lineTo(padX + courtW, cy);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 28px "JetBrains Mono", monospace';
+  ctx.fillText(groundLabel.toUpperCase().slice(0, 36), cx, padY * 0.5);
+  ctx.fillText('MERIDIAN TENNIS STADIUM · CENTER COURT', cx, h - padY * 0.5);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+export function createBadmintonCourtTexture(
+  maxAnisotropy: number,
+  groundLabel = 'MERIDIAN SHUTTLE ARENA'
+): THREE.CanvasTexture {
+  const cw = 1200;
+  const ch = 680;
+  const w = 1920;
+  const h = 1088;
+  const canvas = document.createElement('canvas');
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(cw / w, ch / h);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, w, h);
+
+  const padX = 250;
+  const padY = 170;
+  const courtW = w - padX * 2;
+  const courtH = h - padY * 2;
+  const cx = w / 2;
+  const cy = h / 2;
+
+  // BWF synthetic emerald green court mat
+  ctx.fillStyle = '#047857';
+  ctx.fillRect(padX - 48, padY - 36, courtW + 96, courtH + 72);
+  ctx.fillStyle = '#059669';
+  ctx.fillRect(padX, padY, courtW, courtH);
+
+  const sideAlley = 68;
+  const backAlley = 106;
+  const shortSvc = 212;
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(padX, padY, courtW, courtH);
+
+  ctx.beginPath();
+  // Singles sidelines
+  ctx.moveTo(padX, padY + sideAlley);
+  ctx.lineTo(padX + courtW, padY + sideAlley);
+  ctx.moveTo(padX, padY + courtH - sideAlley);
+  ctx.lineTo(padX + courtW, padY + courtH - sideAlley);
+  // Doubles long service lines
+  ctx.moveTo(padX + backAlley, padY);
+  ctx.lineTo(padX + backAlley, padY + courtH);
+  ctx.moveTo(padX + courtW - backAlley, padY);
+  ctx.lineTo(padX + courtW - backAlley, padY + courtH);
+  // Short service lines
+  ctx.moveTo(cx - shortSvc, padY);
+  ctx.lineTo(cx - shortSvc, padY + courtH);
+  ctx.moveTo(cx + shortSvc, padY);
+  ctx.lineTo(cx + shortSvc, padY + courtH);
+  // Center lines (behind short service lines)
+  ctx.moveTo(padX, cy);
+  ctx.lineTo(cx - shortSvc, cy);
+  ctx.moveTo(cx + shortSvc, cy);
+  ctx.lineTo(padX + courtW, cy);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.86)';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 26px "JetBrains Mono", monospace';
+  ctx.fillText(groundLabel.toUpperCase().slice(0, 36), cx, padY * 0.48);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+export function createVolleyballCourtTexture(
+  maxAnisotropy: number,
+  homeColor = '#0284c7',
+  awayColor = '#f97316'
+): THREE.CanvasTexture {
+  const cw = 1200;
+  const ch = 680;
+  const w = 1920;
+  const h = 1088;
+  const canvas = document.createElement('canvas');
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(cw / w, ch / h);
+
+  // Free zone teal/navy gradient border
+  ctx.fillStyle = homeColor;
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
+  ctx.fillRect(0, 0, w, h);
+
+  const padX = 240;
+  const padY = 175;
+  const courtW = w - padX * 2;
+  const courtH = h - padY * 2;
+  const cx = w / 2;
+
+  // Inner vibrant Taraflex orange/terracotta playing surface
+  ctx.fillStyle = awayColor;
+  ctx.fillRect(padX, padY, courtW, courtH);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.04)';
+  for (let y = padY; y < padY + courtH; y += 26) {
+    ctx.fillRect(padX, y, courtW, 10);
+  }
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+  ctx.lineWidth = 7;
+  ctx.strokeRect(padX, padY, courtW, courtH);
+
+  const attackOffset = courtW * 0.167;
+  ctx.beginPath();
+  ctx.moveTo(cx, padY);
+  ctx.lineTo(cx, padY + courtH);
+  ctx.moveTo(cx - attackOffset, padY);
+  ctx.lineTo(cx - attackOffset, padY + courtH);
+  ctx.moveTo(cx + attackOffset, padY);
+  ctx.lineTo(cx + attackOffset, padY + courtH);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+export function createKabaddiMatTexture(
+  maxAnisotropy: number,
+  homeColor = '#0284c7',
+  awayColor = '#dc2626',
+  groundLabel = 'PRO KABADDI MAT ARENA'
+): THREE.CanvasTexture {
+  const cw = 1200;
+  const ch = 680;
+  const w = 1920;
+  const h = 1088;
+  const canvas = document.createElement('canvas');
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(cw / w, ch / h);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, w, h);
+
+  const padX = 240;
+  const padY = 175;
+  const matW = w - padX * 2;
+  const matH = h - padY * 2;
+  const lobbyH = 112;
+  const cx = w / 2;
+
+  // Center blue competition mat
+  ctx.fillStyle = homeColor;
+  ctx.fillRect(padX, padY, matW, matH);
+
+  // Side lobbies in vibrant crimson/orange
+  ctx.fillStyle = awayColor;
+  ctx.fillRect(padX, padY, matW, lobbyH);
+  ctx.fillRect(padX, padY + matH - lobbyH, matW, lobbyH);
+
+  // Padded square mat seams
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.lineWidth = 2;
+  for (let x = padX; x <= padX + matW; x += 80) {
+    ctx.beginPath();
+    ctx.moveTo(x, padY);
+    ctx.lineTo(x, padY + matH);
+    ctx.stroke();
+  }
+  for (let y = padY; y <= padY + matH; y += 80) {
+    ctx.beginPath();
+    ctx.moveTo(padX, y);
+    ctx.lineTo(padX + matW, y);
+    ctx.stroke();
+  }
+
+  // Official Kabaddi court lines: boundary, lobby lines, midline, baulk, bonus
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 7;
+  ctx.strokeRect(padX, padY, matW, matH);
+
+  ctx.beginPath();
+  // Lobby lines
+  ctx.moveTo(padX, padY + lobbyH);
+  ctx.lineTo(padX + matW, padY + lobbyH);
+  ctx.moveTo(padX, padY + matH - lobbyH);
+  ctx.lineTo(padX + matW, padY + matH - lobbyH);
+  // Midline
+  ctx.moveTo(cx, padY);
+  ctx.lineTo(cx, padY + matH);
+  // Baulk lines
+  const baulkOff = matW * 0.285;
+  ctx.moveTo(cx - baulkOff, padY + lobbyH);
+  ctx.lineTo(cx - baulkOff, padY + matH - lobbyH);
+  ctx.moveTo(cx + baulkOff, padY + lobbyH);
+  ctx.lineTo(cx + baulkOff, padY + matH - lobbyH);
+  // Bonus lines
+  const bonusOff = matW * 0.36;
+  ctx.moveTo(cx - bonusOff, padY + lobbyH);
+  ctx.lineTo(cx - bonusOff, padY + matH - lobbyH);
+  ctx.moveTo(cx + bonusOff, padY + lobbyH);
+  ctx.lineTo(cx + bonusOff, padY + matH - lobbyH);
+  ctx.stroke();
+
+  ctx.fillStyle = '#fde68a';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '800 32px Outfit, system-ui, sans-serif';
+  ctx.fillText(groundLabel.toUpperCase().slice(0, 36), cx, padY * 0.48);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
 

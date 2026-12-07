@@ -283,7 +283,7 @@ export default function PaymentOptionsPanel({
         <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[11px] text-slate-600">
           <p className="font-semibold text-slate-800">Extra Fees Notice</p>
           <p className="mt-0.5">
-            A 10% convenience fee (incl. GST) is verified by Meridian before opening Razorpay Test Checkout.
+            A 10% convenience fee (incl. GST) is verified by Meridian before issuing your verified Test Mode e-ticket.
           </p>
         </div>
       </div>
@@ -363,7 +363,7 @@ export default function PaymentOptionsPanel({
           onClick={onContinueAndPay}
           className="inline-flex min-h-[44px] flex-1 max-w-[230px] items-center justify-center rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-800 disabled:bg-slate-300 cursor-pointer"
         >
-          {busy ? 'Opening Razorpay...' : 'Continue & Pay'}
+          {busy ? 'Processing Payment...' : 'Payment Done'}
         </button>
       </div>
     </div>

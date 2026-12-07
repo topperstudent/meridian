@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { EventItem, VenueLocationOption } from '../data/events';
 import { formatINR, type SeatData } from '../utils/bookingLogic';
 import { animateDynamicSeats, applySeatMeshState, buildVenueScene } from './venueBuilders';
@@ -30,6 +31,8 @@ interface VenueViewportProps {
   venueChoice?: VenueLocationOption;
   seats: SeatData[];
   cameraCommand: CameraCommand;
+  qualityMode?: 'hd' | 'eco';
+  presentationMode?: 'crowd' | 'seats';
   onToggleSeat: (seatId: string) => void;
   onUserOrbit?: () => void;
   onSceneReady?: () => void;
@@ -42,6 +45,8 @@ export default function VenueViewport({
   venueChoice,
   seats,
   cameraCommand,
+  qualityMode = 'hd',
+  presentationMode = 'crowd',
   onToggleSeat,
   onUserOrbit,
   onSceneReady,
@@ -91,7 +96,9 @@ export default function VenueViewport({
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const getTargetDpr = () =>
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isCoarsePointer ? 2 : 2.25);
+      isSoftwareGl || qualityModeRef.current === 'eco'
+        ? 1
+        : Math.min(window.devicePixelRatio || 1, isCoarsePointer ? 2 : 2.25);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x04060c);
@@ -121,6 +128,27 @@ export default function VenueViewport({
         '3D WebGL acceleration is unavailable on this browser. Switched to the interactive 2D seat map.'
       );
       return;
+    }
+
+    let pmremGen: THREE.PMREMGenerator | null = null;
+    let roomEnv: RoomEnvironment | null = null;
+    let envRT: THREE.WebGLRenderTarget | null = null;
+    if (!isSoftwareGl) {
+      try {
+        pmremGen = new THREE.PMREMGenerator(renderer);
+        roomEnv = new RoomEnvironment();
+        envRT = pmremGen.fromScene(roomEnv, 0.04);
+        scene.environment = envRT.texture;
+        scene.environmentIntensity = 0.42;
+        roomEnv.dispose();
+        roomEnv = null;
+      } catch {
+        roomEnv?.dispose();
+        envRT?.dispose();
+        pmremGen?.dispose();
+        pmremGen = null;
+        envRT = null;
+      }
     }
 
     const handleContextLost = (e: Event) => {
@@ -160,7 +188,7 @@ export default function VenueViewport({
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
       if (!gl || typeof gl.fenceSync !== 'function') {
-        timeoutId = window.setTimeout(cb, 16);
+        timeoutId = window.setTimeout(cb, 80);
         return;
       }
       const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -174,7 +202,7 @@ export default function VenueViewport({
         if (state === gl.UNSIGNALED) timeoutId = window.setTimeout(poll, 5);
         else {
           if (sync) gl.deleteSync(sync);
-          timeoutId = window.setTimeout(cb, 16);
+          timeoutId = window.setTimeout(cb, 80);
         }
       };
       timeoutId = window.setTimeout(poll, 5);
@@ -522,6 +550,9 @@ export default function VenueViewport({
         scene.remove(runtimeRef.current.venue.root);
         runtimeRef.current.venue.dispose();
       }
+      scene.environment = null;
+      envRT?.dispose();
+      pmremGen?.dispose();
       controls.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === mount) mount.removeChild(renderer.domElement);
@@ -533,6 +564,10 @@ export default function VenueViewport({
   latestSeatsRef.current = seats;
   const latestVenueChoiceRef = useRef(venueChoice);
   latestVenueChoiceRef.current = venueChoice;
+  const qualityModeRef = useRef(qualityMode);
+  qualityModeRef.current = qualityMode;
+  const presentationModeRef = useRef(presentationMode);
+  presentationModeRef.current = presentationMode;
 
   useEffect(() => {
     const rt = runtimeRef.current;
@@ -541,6 +576,17 @@ export default function VenueViewport({
     isSeatedViewRef.current = false;
     rt.seatedAnchor.active = false;
     rt.controls.enabled = true;
+
+    const isCoarsePointer =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches;
+    rt.renderer.setPixelRatio(
+      isSoftwareGl || qualityMode === 'eco'
+        ? 1
+        : Math.min(window.devicePixelRatio || 1, isCoarsePointer ? 2 : 2.25)
+    );
+    rt.renderer.shadowMap.enabled = !isSoftwareGl && !isCoarsePointer && qualityMode === 'hd';
 
     if (rt.venue) {
       rt.scene.remove(rt.venue.root);
@@ -565,7 +611,9 @@ export default function VenueViewport({
       isSoftwareGl,
       rt.renderer.capabilities.getMaxAnisotropy(),
       () => rt.requestRender(),
-      latestVenueChoiceRef.current
+      latestVenueChoiceRef.current,
+      qualityMode,
+      presentationModeRef.current
     );
     rt.scene.add(built.root);
     rt.venue = built;
@@ -577,7 +625,14 @@ export default function VenueViewport({
     if (!isSoftwareGl) rt.renderer.compile(rt.scene, rt.camera);
     rt.requestRender();
     onSceneReadyRef.current?.();
-  }, [event, venueChoice?.id]);
+  }, [event, venueChoice?.id, qualityMode]);
+
+  useEffect(() => {
+    const rt = runtimeRef.current;
+    if (!rt?.venue?.setPresentationMode) return;
+    rt.venue.setPresentationMode(presentationMode);
+    rt.requestRender();
+  }, [presentationMode]);
 
   useEffect(() => {
     const rt = runtimeRef.current;

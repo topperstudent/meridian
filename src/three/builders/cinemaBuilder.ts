@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { EventItem, VenueLocationOption } from '../../data/events';
 import type { SeatData } from '../../utils/bookingLogic';
+import { buildCrowdCluster, type CrowdSlot } from '../crowdSystem';
 import {
   addSeatMeshes,
   createReclinerSeatGeometry,
@@ -24,6 +25,7 @@ function getCinemaVibePalette(vibe: VenueLocationOption['vibe'] | undefined) {
       wash: 0x0284c7,
       carpetBg: '#0b1220',
       carpetWeave: 'rgba(56, 189, 248, 0.16)',
+      plushColor: 0x1e3a5f,
     };
   }
   if (vibe === 'emerald') {
@@ -36,6 +38,7 @@ function getCinemaVibePalette(vibe: VenueLocationOption['vibe'] | undefined) {
       wash: 0x059669,
       carpetBg: '#0a1614',
       carpetWeave: 'rgba(16, 185, 129, 0.16)',
+      plushColor: 0x064e3b,
     };
   }
   return {
@@ -47,6 +50,7 @@ function getCinemaVibePalette(vibe: VenueLocationOption['vibe'] | undefined) {
     wash: 0xbe123c,
     carpetBg: '#160d14',
     carpetWeave: 'rgba(190, 18, 60, 0.16)',
+    plushColor: 0x4c1d2e,
   };
 }
 
@@ -59,12 +63,15 @@ export function buildCinemaScene(
   isSoftwareGl: boolean,
   maxAnisotropy: number,
   onTextureReady?: () => void,
-  venueChoice?: VenueLocationOption
+  venueChoice?: VenueLocationOption,
+  qualityMode: 'hd' | 'eco' = 'hd',
+  presentationMode: 'crowd' | 'seats' = 'crowd'
 ): BuiltVenueScene {
   const reclinerGeo = createReclinerSeatGeometry();
   const venueStyle = venueChoice?.venueStyle ?? 'imax_classic';
   const isLuxuryDome = venueStyle === 'luxury_dome';
   const isEpiqSlope = venueStyle === 'epiq_slope';
+  const isLite = isSoftwareGl || qualityMode === 'eco';
 
   const vibePalette = isLuxuryDome
     ? {
@@ -76,6 +83,7 @@ export function buildCinemaScene(
         wash: 0xd97706,
         carpetBg: '#0b101d',
         carpetWeave: 'rgba(245, 158, 11, 0.16)',
+        plushColor: 0x2a2438,
       }
     : isEpiqSlope
     ? {
@@ -87,27 +95,28 @@ export function buildCinemaScene(
         wash: 0x0284c7,
         carpetBg: '#0d1522',
         carpetWeave: 'rgba(56, 189, 248, 0.18)',
+        plushColor: 0x1e3a5f,
       }
     : getCinemaVibePalette(venueChoice?.vibe);
 
-  const hemi = new THREE.HemisphereLight(0x8aa2d8, 0x16070d, isLuxuryDome ? 0.36 : 0.4);
+  const hemi = new THREE.HemisphereLight(0x9cb4e8, 0x16070d, isLuxuryDome ? 0.44 : 0.46);
   root.add(hemi);
 
-  const key = new THREE.DirectionalLight(0xffe4c4, isEpiqSlope ? 0.56 : 0.48);
+  const key = new THREE.DirectionalLight(0xffe4c4, isEpiqSlope ? 0.62 : 0.56);
   key.position.set(10, 22, 16);
   root.add(key);
 
   const screenLight = new THREE.PointLight(
     event.screenTheme ? event.screenTheme.primary : 0xf59e0b,
-    20,
-    40,
+    22,
+    42,
     1.35
   );
   screenLight.position.set(0, 5.2, -11.2);
   root.add(screenLight);
 
-  const auditoriumWash = new THREE.PointLight(vibePalette.wash, isLuxuryDome ? 12 : 9, 34, 1.45);
-  auditoriumWash.position.set(0, 7.6, 4);
+  const auditoriumWash = new THREE.PointLight(vibePalette.wash, isLuxuryDome ? 14 : 10, 36, 1.45);
+  auditoriumWash.position.set(0, 7.8, 4);
   root.add(auditoriumWash);
 
   const carpetTex = createCinemaCarpetTexture(
@@ -140,20 +149,20 @@ export function buildCinemaScene(
   const sconceMat = new THREE.MeshStandardMaterial({
     color: vibePalette.sconce,
     emissive: isEpiqSlope ? 0x38bdf8 : 0xf59e0b,
-    emissiveIntensity: isLuxuryDome ? 1.05 : 0.78,
+    emissiveIntensity: isLuxuryDome ? 1.15 : 0.82,
     roughness: 0.28,
   });
   const coveMat = new THREE.MeshStandardMaterial({
     color: vibePalette.cove,
     emissive: vibePalette.wash,
-    emissiveIntensity: isLuxuryDome ? 0.92 : 0.68,
+    emissiveIntensity: isLuxuryDome ? 0.96 : 0.68,
     roughness: 0.34,
   });
 
   const sideWallGeo = new THREE.BoxGeometry(0.6, 11.8, 37);
   const coveGeo = new THREE.BoxGeometry(0.18, 0.14, 36);
   const ribGeo = new THREE.BoxGeometry(0.32, 11.4, 0.45);
-  const sconceGeo = new THREE.BoxGeometry(0.14, isLuxuryDome ? 2.8 : 1.5, 0.24);
+  const sconceGeo = new THREE.BoxGeometry(0.14, isLuxuryDome ? 3.2 : 1.6, 0.24);
 
   [-11.8, 11.8].forEach((sideX) => {
     const sideWall = new THREE.Mesh(sideWallGeo, wallMat);
@@ -164,7 +173,7 @@ export function buildCinemaScene(
     coveStrip.position.set(sideX + (sideX < 0 ? 0.36 : -0.36), 11.2, 2.2);
     root.add(coveStrip);
 
-    for (let z = -11; z <= 16; z += isLuxuryDome ? 3.2 : 4.5) {
+    for (let z = -11; z <= 16; z += isLuxuryDome ? 2.8 : 4.2) {
       const rib = new THREE.Mesh(ribGeo, ribMat);
       rib.position.set(sideX + (sideX < 0 ? 0.38 : -0.38), 5.7, z);
       root.add(rib);
@@ -175,7 +184,7 @@ export function buildCinemaScene(
     }
   });
 
-  // Luxury Concentric Chandelier Ceiling Dome (matches luxury_dome reference)
+  // Luxury Concentric Chandelier Ceiling Dome (matches Reference 3)
   if (isLuxuryDome) {
     const domeBacking = new THREE.Mesh(
       new THREE.CylinderGeometry(11.4, 11.4, 0.35, 36),
@@ -184,8 +193,8 @@ export function buildCinemaScene(
     domeBacking.position.set(0, 12.15, 1.5);
     root.add(domeBacking);
 
-    [9.4, 7.2, 5.1, 3.0].forEach((ringR, idx) => {
-      const dropY = 11.75 - idx * 0.28;
+    [9.6, 7.6, 5.6, 3.6, 1.8].forEach((ringR, idx) => {
+      const dropY = 11.85 - idx * 0.26;
       const ringTray = new THREE.Mesh(
         new THREE.TorusGeometry(ringR, 0.22, 8, 48),
         ribMat
@@ -195,7 +204,7 @@ export function buildCinemaScene(
       root.add(ringTray);
 
       const glowRing = new THREE.Mesh(
-        new THREE.TorusGeometry(ringR - 0.16, 0.085, 8, 48),
+        new THREE.TorusGeometry(ringR - 0.16, 0.095, 8, 48),
         coveMat
       );
       glowRing.rotation.x = Math.PI / 2;
@@ -223,7 +232,6 @@ export function buildCinemaScene(
     }
   }
 
-  // E-SQUARE / EPIQ illuminated branding wall frieze & acoustic panels (matches epiq_slope reference)
   if (isEpiqSlope) {
     const brandName = (venueChoice?.name.split('·')[0] ?? 'E-SQUARE').trim();
     const headerTex = createCinemaHeaderTexture(
@@ -322,7 +330,7 @@ export function buildCinemaScene(
     map: screenTex,
     emissive: 0xffffff,
     emissiveMap: screenTex,
-    emissiveIntensity: 0.86,
+    emissiveIntensity: 0.88,
     roughness: 0.34,
     side: THREE.BackSide,
   });
@@ -353,6 +361,7 @@ export function buildCinemaScene(
   screenTopTrim.position.set(0, 9.5, -14.7);
   root.add(screenTopTrim);
 
+  // Continuous cinema stepped terraces + warm under-step LED strips across full width
   const tierHeights = [
     { z: -6.5, y: 0.35, h: 0.35 },
     { z: -4.4, y: 0.85, h: 0.85 },
@@ -376,15 +385,22 @@ export function buildCinemaScene(
   const stepLightMat = new THREE.MeshStandardMaterial({
     color: isEpiqSlope ? 0xe0f2fe : 0xfbbf24,
     emissive: isEpiqSlope ? 0x7dd3fc : 0xf59e0b,
-    emissiveIntensity: isLuxuryDome ? 0.92 : isEpiqSlope ? 0.72 : 0.58,
+    emissiveIntensity: isLuxuryDome ? 1.05 : isEpiqSlope ? 0.72 : 0.58,
     roughness: 0.3,
   });
   const stepLightGeo = new THREE.BoxGeometry(0.16, 0.06, 0.65);
+  const fullUnderGlowGeo = new THREE.BoxGeometry(10.2, 0.045, 0.06);
 
   for (const r of tierHeights) {
     const centerStep = new THREE.Mesh(new THREE.BoxGeometry(10.6, r.h, 2.15), riserMat);
     centerStep.position.set(0, r.y - r.h / 2, r.z - 0.12);
     root.add(centerStep);
+
+    if (isLuxuryDome) {
+      const underLed = new THREE.Mesh(fullUnderGlowGeo, stepLightMat);
+      underLed.position.set(0, r.y - 0.04, r.z - 1.18);
+      root.add(underLed);
+    }
 
     const wingStepGeo = new THREE.BoxGeometry(6.4, r.h, 2.15);
     [-1, 1].forEach((side) => {
@@ -418,6 +434,50 @@ export function buildCinemaScene(
   balconyWall.position.set(0, 5.72, 10.75);
   root.add(balconyWall);
 
+  // Fill intermediate cinema sub-rows & side wing seats densely so rows look tightly packed (Reference 3)
+  const crowdSlots: CrowdSlot[] = [];
+  const xStep = isLite ? 0.92 : 0.72;
+  const wingRanges: Array<[number, number]> = [
+    [-10.1, -5.6],
+    [-4.3, 4.3],
+    [5.6, 10.1],
+  ];
+  for (let rIdx = 0; rIdx < tierHeights.length; rIdx++) {
+    const r = tierHeights[rIdx];
+    const zRows = rIdx < tierHeights.length - 1 ? [r.z, r.z + 1.05] : [r.z];
+    for (let sub = 0; sub < zRows.length; sub++) {
+      const rz = zRows[sub];
+      const ry = sub === 0 ? r.y : r.y + 0.22;
+      for (const [startX, endX] of wingRanges) {
+        for (let x = startX; x <= endX; x += xStep) {
+          const curvedZ = rz - x * x * 0.011;
+          const yaw = Math.atan2(x * 0.18 - x, -14.8 - curvedZ);
+          crowdSlots.push({
+            x,
+            y: ry,
+            z: curvedZ,
+            yaw,
+            seatColorHex: vibePalette.plushColor,
+            occupancyBias: sub === 1 ? -0.1 : 0.02,
+          });
+        }
+      }
+    }
+  }
+
+  const crowd = buildCrowdCluster({
+    slots: crowdSlots,
+    interactiveSeats: seats,
+    baseSeatColor: vibePalette.plushColor,
+    altSeatColor: 0x1e293b,
+    teamColors: [0xd97706, 0x334155],
+    occupancy: 0.76,
+    seed: 3309 + event.id.length * 13,
+  });
+  crowd.setPresentationMode(presentationMode);
+  root.add(crowd.group);
+  disposables.push(crowd);
+
   const { seatMeshes, seatsById } = addSeatMeshes(
     root,
     seats,
@@ -430,6 +490,11 @@ export function buildCinemaScene(
     root,
     seatMeshes,
     seatsById,
+    crowdStats: {
+      totalVisualSeats: crowd.totalVisualSeats + seatMeshes.length,
+      totalSpectators: crowd.totalSpectators,
+    },
+    setPresentationMode: (mode) => crowd.setPresentationMode(mode),
     presets: {
       overview: {
         position: new THREE.Vector3(8.6, 10.4, 18.8),

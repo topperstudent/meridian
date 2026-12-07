@@ -4,6 +4,7 @@ import type { SeatData } from '../utils/bookingLogic';
 import { createStandardSeatGeometry } from './seatGeometries';
 import { buildCinemaScene } from './builders/cinemaBuilder';
 import { buildBasketballScene } from './builders/basketballBuilder';
+import { buildCourtSportScene } from './builders/courtSportsBuilder';
 import { buildCricketScene } from './builders/cricketBuilder';
 import { buildFootballScene } from './builders/footballBuilder';
 import { buildShowArenaScene } from './builders/showArenaBuilder';
@@ -26,6 +27,11 @@ export interface BuiltVenueScene {
   presets: {
     overview: VenueCameraPreset;
     front: VenueCameraPreset;
+  };
+  setPresentationMode?: (mode: 'crowd' | 'seats') => void;
+  crowdStats?: {
+    totalVisualSeats: number;
+    totalSpectators: number;
   };
   animate?: (elapsedSec: number) => void;
   dispose: () => void;
@@ -89,7 +95,9 @@ export function buildVenueScene(
   isSoftwareGl: boolean,
   maxAnisotropy: number,
   onTextureReady?: () => void,
-  venueChoice?: VenueLocationOption
+  venueChoice?: VenueLocationOption,
+  qualityMode: 'hd' | 'eco' = 'hd',
+  presentationMode: 'crowd' | 'seats' = 'crowd'
 ): BuiltVenueScene {
   const root = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
@@ -106,7 +114,9 @@ export function buildVenueScene(
       isSoftwareGl,
       maxAnisotropy,
       onTextureReady,
-      venueChoice
+      venueChoice,
+      qualityMode,
+      presentationMode
     );
   } else if (event.venueType === 'football') {
     built = buildFootballScene(
@@ -117,7 +127,9 @@ export function buildVenueScene(
       seats,
       isSoftwareGl,
       maxAnisotropy,
-      venueChoice
+      venueChoice,
+      qualityMode,
+      presentationMode
     );
   } else if (event.venueType === 'cricket') {
     built = buildCricketScene(
@@ -128,7 +140,9 @@ export function buildVenueScene(
       seats,
       isSoftwareGl,
       maxAnisotropy,
-      venueChoice
+      venueChoice,
+      qualityMode,
+      presentationMode
     );
   } else if (event.venueType === 'basketball') {
     built = buildBasketballScene(
@@ -139,7 +153,27 @@ export function buildVenueScene(
       seats,
       isSoftwareGl,
       maxAnisotropy,
-      venueChoice
+      venueChoice,
+      qualityMode,
+      presentationMode
+    );
+  } else if (
+    event.venueType === 'tennis' ||
+    event.venueType === 'badminton' ||
+    event.venueType === 'volleyball' ||
+    event.venueType === 'kabaddi'
+  ) {
+    built = buildCourtSportScene(
+      root,
+      disposables,
+      standardSeatGeo,
+      event,
+      seats,
+      isSoftwareGl,
+      maxAnisotropy,
+      venueChoice,
+      qualityMode,
+      presentationMode
     );
   } else {
     built = buildShowArenaScene(
@@ -150,7 +184,9 @@ export function buildVenueScene(
       seats,
       isSoftwareGl,
       maxAnisotropy,
-      venueChoice
+      venueChoice,
+      qualityMode,
+      presentationMode
     );
   }
 

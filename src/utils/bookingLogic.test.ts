@@ -40,6 +40,19 @@ test('generateVenueSeats generates >= 150 seats with ~20% booked across all 5 ve
 
   const hoopsSeats = generateVenueSeats('basketball', 'hoops-19:00');
   assert.equal(hoopsSeats.length, 200);
+
+  for (const sport of ['tennis', 'badminton', 'volleyball', 'kabaddi'] as const) {
+    const sportSeats = generateVenueSeats(sport, `${sport}-test-19:00`);
+    assert.equal(sportSeats.length, 200);
+    const sportBooked = sportSeats.filter((s) => s.status === 'booked').length;
+    assert.equal(sportBooked, Math.round(200 * 0.2));
+  }
+
+  // Verify cricket oval proportions (1.18 X vs 0.94 Z)
+  const maxCricketX = Math.max(...cricketSeats.map((s) => Math.abs(s.x)));
+  const maxCricketZ = Math.max(...cricketSeats.map((s) => Math.abs(s.z)));
+  assert.ok(maxCricketX > maxCricketZ, 'Cricket stadium should be wider along X than Z');
+
   const customSmall = generateVenueSeats('cinema', 'custom-80', new Set(), undefined, 80);
   assert.equal(customSmall.length, 80);
   const customLarge = generateVenueSeats('basketball', 'custom-300', new Set(), undefined, 300);

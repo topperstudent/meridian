@@ -1,10 +1,12 @@
 import {
+  Armchair,
   ChevronDown,
   ChevronUp,
   Eye,
   LogOut,
   RotateCcw,
   Sparkles,
+  Users,
 } from 'lucide-react';
 import type { VenueLocationOption } from '../../data/events';
 import {
@@ -32,6 +34,10 @@ interface MobileBookingDockProps {
   pricing: PricingResult;
   primaryCtaClass: string;
   mobileSheetOpen: boolean;
+  presentationMode: 'crowd' | 'seats';
+  qualityMode: 'hd' | 'eco';
+  onTogglePresentationMode: () => void;
+  onToggleQualityMode: () => void;
   onToggleSheet: () => void;
   onCloseSheet: () => void;
   onSwitchShowtime: (showtime: string) => void;
@@ -62,6 +68,10 @@ export default function MobileBookingDock({
   pricing,
   primaryCtaClass,
   mobileSheetOpen,
+  presentationMode,
+  qualityMode,
+  onTogglePresentationMode,
+  onToggleQualityMode,
   onToggleSheet,
   onCloseSheet,
   onSwitchShowtime,
@@ -77,7 +87,7 @@ export default function MobileBookingDock({
         <div
           role="region"
           aria-label="Mobile camera controls"
-          className="mx-auto flex items-center gap-1 rounded-full border border-white/15 bg-[#0b101d]/85 px-2 py-1 shadow-lg backdrop-blur-xs"
+          className="mx-auto flex items-center gap-1 rounded-full border border-white/15 bg-[#0b101d]/95 px-2 py-1 shadow-lg"
         >
           <button
             type="button"
@@ -124,6 +134,40 @@ export default function MobileBookingDock({
               <span>POV</span>
             </button>
           )}
+
+          <button
+            type="button"
+            aria-pressed={presentationMode === 'crowd'}
+            onClick={onTogglePresentationMode}
+            className={`inline-flex min-h-[30px] items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${
+              presentationMode === 'crowd'
+                ? 'bg-emerald-500/25 text-emerald-200'
+                : 'bg-amber-500/25 text-amber-200'
+            }`}
+          >
+            {presentationMode === 'crowd' ? (
+              <>
+                <Users className="h-3 w-3" aria-hidden="true" />
+                <span>Crowd</span>
+              </>
+            ) : (
+              <>
+                <Armchair className="h-3 w-3" aria-hidden="true" />
+                <span>Seats</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={qualityMode === 'hd'}
+            onClick={onToggleQualityMode}
+            className={`min-h-[30px] rounded-full px-2 py-1 text-[11px] font-semibold whitespace-nowrap ${
+              qualityMode === 'hd' ? 'bg-sky-500/25 text-sky-200' : 'text-slate-300'
+            }`}
+          >
+            {qualityMode === 'hd' ? 'HD' : 'Lite'}
+          </button>
 
           <button
             type="button"

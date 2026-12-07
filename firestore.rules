@@ -75,7 +75,7 @@ service cloud.firestore {
         && isValidId(data.listingId)
         && data.mode in ['new_event', 'add_venue']
         && (!('existingEventId' in data) || (data.existingEventId is string && data.existingEventId.size() <= 80))
-        && data.category in ['Movies', 'Football', 'Cricket', 'Basketball', 'Shows']
+        && data.category in ['Movies', 'Football', 'Cricket', 'Basketball', 'Tennis', 'Badminton', 'Volleyball', 'Kabaddi', 'Shows']
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 80
         && data.subtitle is string && data.subtitle.size() <= 160
         && isValidId(data.venueId)
@@ -86,7 +86,7 @@ service cloud.firestore {
         && data.hallOrGround is string && data.hallOrGround.size() >= 2 && data.hallOrGround.size() <= 60
         && data.features is string && data.features.size() >= 2 && data.features.size() <= 140
         && data.vibe in ['crimson', 'cobalt', 'emerald']
-        && (!('venueStyle' in data) || data.venueStyle in ['imax_classic', 'epiq_slope', 'luxury_dome', 'bowl_night', 'box_stadium', 'cricket_day', 'hoops_dome', 'concert_bowl'])
+        && (!('venueStyle' in data) || data.venueStyle in ['imax_classic', 'epiq_slope', 'luxury_dome', 'bowl_night', 'box_stadium', 'cricket_day', 'hoops_dome', 'tennis_open', 'badminton_indoor', 'volleyball_arena', 'kabaddi_mat', 'concert_bowl'])
         && data.showtimes is list && data.showtimes.size() >= 1 && data.showtimes.size() <= 6
         && data.showtimes[0] is string && data.showtimes[0].size() >= 3 && data.showtimes[0].size() <= 24
         && (!('seatCount' in data) || (data.seatCount is number && data.seatCount >= 40 && data.seatCount <= 400))
@@ -120,7 +120,7 @@ service cloud.firestore {
         && data.venueId is string && data.venueId.size() >= 1 && data.venueId.size() <= 80
         && data.venueName is string && data.venueName.size() >= 1 && data.venueName.size() <= 100
         && data.venueAreaTag is string && data.venueAreaTag.size() <= 80
-        && data.venueType in ['cinema', 'football', 'cricket', 'basketball', 'show']
+        && data.venueType in ['cinema', 'football', 'cricket', 'basketball', 'tennis', 'badminton', 'volleyball', 'kabaddi', 'show']
         && data.showtime is string && data.showtime.size() >= 1 && data.showtime.size() <= 24
         && data.seatIds is list && data.seatIds.size() >= 1 && data.seatIds.size() <= 10
         && data.seatIds[0] is string && data.seatIds[0].size() >= 2 && data.seatIds[0].size() <= 20

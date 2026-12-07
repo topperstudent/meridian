@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { EventItem, VenueLocationOption } from '../../data/events';
 import type { SeatData } from '../../utils/bookingLogic';
+import {
+  buildCrowdCluster,
+  sampleEllipticalRingSlots,
+  type CrowdSlot,
+} from '../crowdSystem';
 import { addSeatMeshes } from '../seatGeometries';
 import {
   createCricketOutfieldTexture,
@@ -8,6 +13,9 @@ import {
   createMatchScoreboardTexture,
 } from '../venueTextures';
 import type { BuiltVenueScene } from '../venueBuilders';
+
+export const CRICKET_OVAL_SCALE_X = 1.18;
+export const CRICKET_OVAL_SCALE_Z = 0.94;
 
 export function buildCricketScene(
   root: THREE.Group,
@@ -17,7 +25,9 @@ export function buildCricketScene(
   seats: SeatData[],
   isSoftwareGl: boolean,
   maxAnisotropy: number,
-  venueChoice?: VenueLocationOption
+  venueChoice?: VenueLocationOption,
+  qualityMode: 'hd' | 'eco' = 'hd',
+  presentationMode: 'crowd' | 'seats' = 'crowd'
 ): BuiltVenueScene {
   const match = event.matchMeta ?? {
     competition: 'T20 INTERNATIONAL',
@@ -30,24 +40,25 @@ export function buildCricketScene(
   };
   const groundName = venueChoice?.name ?? event.venueName;
   const groundArea = venueChoice?.areaTag ?? event.city;
+  const isLite = isSoftwareGl || qualityMode === 'eco';
 
-  // Crisp daylight illumination (matches bright open-sky cricket ground)
-  const hemi = new THREE.HemisphereLight(0xdbeafe, 0x15803d, 0.76);
+  // Crisp daylight illumination (matches bright open-sky cricket oval reference)
+  const hemi = new THREE.HemisphereLight(0xdbeafe, 0x15803d, 0.84);
   root.add(hemi);
 
-  const sun = new THREE.DirectionalLight(0xfffbeb, 1.32);
-  sun.position.set(24, 48, 22);
+  const sun = new THREE.DirectionalLight(0xfffbeb, 1.42);
+  sun.position.set(24, 52, 22);
   root.add(sun);
 
-  const skyBounce = new THREE.DirectionalLight(0x93c5fd, 0.42);
-  skyBounce.position.set(-22, 28, -24);
+  const skyBounce = new THREE.DirectionalLight(0x93c5fd, 0.46);
+  skyBounce.position.set(-22, 30, -24);
   root.add(skyBounce);
 
   // Open-top daylight sky dome with soft cumulus clouds
   const skyTex = createDaylightSkyTexture();
   disposables.push(skyTex);
   const skyDome = new THREE.Mesh(
-    new THREE.SphereGeometry(112, 24, 14),
+    new THREE.SphereGeometry(120, 28, 16),
     new THREE.MeshBasicMaterial({
       map: skyTex,
       side: THREE.BackSide,
@@ -56,21 +67,22 @@ export function buildCricketScene(
   );
   root.add(skyDome);
 
-  // Outer concourse base slab
+  // Outer concourse oval apron
   const apronMat = new THREE.MeshStandardMaterial({
     color: 0x1e293b,
-    roughness: 0.85,
+    roughness: 0.86,
     metalness: 0.12,
   });
-  const apron = new THREE.Mesh(new THREE.CircleGeometry(40, 56), apronMat);
+  const apron = new THREE.Mesh(new THREE.CircleGeometry(42, 64), apronMat);
   apron.rotation.x = -Math.PI / 2;
+  apron.scale.set(CRICKET_OVAL_SCALE_X, CRICKET_OVAL_SCALE_Z, 1);
   root.add(apron);
 
-  // Circular radial-mowed emerald outfield + 30-yard circle + 22-yard pitch
+  // True Oval radial-mowed emerald outfield + 30-yard oval + 22-yard center pitch
   const outfieldTex = createCricketOutfieldTexture(maxAnisotropy);
   disposables.push(outfieldTex);
   const outfield = new THREE.Mesh(
-    new THREE.CircleGeometry(21.2, 64),
+    new THREE.CircleGeometry(21.4, 72),
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: outfieldTex,
@@ -79,12 +91,13 @@ export function buildCricketScene(
     })
   );
   outfield.rotation.x = -Math.PI / 2;
+  outfield.scale.set(CRICKET_OVAL_SCALE_X, CRICKET_OVAL_SCALE_Z, 1);
   outfield.position.y = 0.04;
   root.add(outfield);
 
-  // 3D Boundary cushion rope ring
+  // 3D White Oval Boundary Cushion Rope
   const boundaryPad = new THREE.Mesh(
-    new THREE.TorusGeometry(20.6, 0.18, 8, 64),
+    new THREE.TorusGeometry(20.7, 0.18, 8, 72),
     new THREE.MeshStandardMaterial({
       color: 0xf8fafc,
       roughness: 0.4,
@@ -92,18 +105,13 @@ export function buildCricketScene(
     })
   );
   boundaryPad.rotation.x = Math.PI / 2;
+  boundaryPad.scale.set(CRICKET_OVAL_SCALE_X, CRICKET_OVAL_SCALE_Z, 1);
   boundaryPad.position.y = 0.16;
   root.add(boundaryPad);
 
   // 3D Wooden Stumps + Bails at both ends of center pitch
-  const stumpMat = new THREE.MeshStandardMaterial({
-    color: 0xfef3c7,
-    roughness: 0.35,
-  });
-  const bailMat = new THREE.MeshStandardMaterial({
-    color: 0xf59e0b,
-    roughness: 0.3,
-  });
+  const stumpMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.35 });
+  const bailMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.3 });
   const stumpGeo = new THREE.CylinderGeometry(0.028, 0.03, 0.42, 6);
   const bailGeo = new THREE.BoxGeometry(0.32, 0.03, 0.03);
   [-1.85, 1.85].forEach((pz) => {
@@ -117,7 +125,7 @@ export function buildCricketScene(
     root.add(bails);
   });
 
-  // 360° Stepped Circular Stadium Bowl matching the 5 seat rings
+  // 360° Stepped Oval Bowl matching Reference 4 + interactive rings
   const deckMat = new THREE.MeshStandardMaterial({
     color: 0x334155,
     roughness: 0.84,
@@ -133,8 +141,12 @@ export function buildCricketScene(
   const ribbonMat = new THREE.MeshStandardMaterial({
     color: 0xe2e8f0,
     emissive: 0x38bdf8,
-    emissiveIntensity: 0.28,
+    emissiveIntensity: 0.32,
     roughness: 0.35,
+  });
+  const vomitoryMat = new THREE.MeshStandardMaterial({
+    color: 0x090d16,
+    roughness: 0.92,
   });
 
   const bowlTiers = [
@@ -142,39 +154,57 @@ export function buildCricketScene(
     { inner: 23.9, outer: 26.2, y: 2.34, riserH: 1.22 },
     { inner: 26.1, outer: 28.6, y: 3.54, riserH: 1.22 },
     { inner: 28.5, outer: 32.1, y: 6.09, riserH: 2.56 },
-    { inner: 32.0, outer: 35.6, y: 7.49, riserH: 1.42 },
+    { inner: 32.0, outer: 35.8, y: 7.49, riserH: 1.42 },
+    { inner: 35.7, outer: 38.6, y: 8.9, riserH: 1.42 },
   ];
 
   for (const tier of bowlTiers) {
-    const deck = new THREE.Mesh(new THREE.RingGeometry(tier.inner, tier.outer, 56), deckMat);
+    const deck = new THREE.Mesh(new THREE.RingGeometry(tier.inner, tier.outer, 64), deckMat);
     deck.rotation.x = -Math.PI / 2;
+    deck.scale.set(CRICKET_OVAL_SCALE_X, CRICKET_OVAL_SCALE_Z, 1);
     deck.position.y = tier.y;
     root.add(deck);
 
     const riser = new THREE.Mesh(
-      new THREE.CylinderGeometry(tier.inner, tier.inner, tier.riserH, 56, 1, true),
+      new THREE.CylinderGeometry(tier.inner, tier.inner, tier.riserH, 64, 1, true),
       riserMat
     );
+    riser.scale.set(CRICKET_OVAL_SCALE_X, 1, CRICKET_OVAL_SCALE_Z);
     riser.position.y = tier.y - tier.riserH / 2;
     root.add(riser);
   }
 
-  // Mid-tier LED fascia ribbon + outer cylindrical stadium wall
+  // Mid-tier concrete facade fascia + outer oval stadium wall
   const midRibbon = new THREE.Mesh(
-    new THREE.CylinderGeometry(28.44, 28.44, 0.42, 56, 1, true),
+    new THREE.CylinderGeometry(28.44, 28.44, 0.44, 64, 1, true),
     ribbonMat
   );
+  midRibbon.scale.set(CRICKET_OVAL_SCALE_X, 1, CRICKET_OVAL_SCALE_Z);
   midRibbon.position.y = 5.45;
   root.add(midRibbon);
 
   const outerShell = new THREE.Mesh(
-    new THREE.CylinderGeometry(35.6, 35.6, 13.8, 56, 1, true),
+    new THREE.CylinderGeometry(38.6, 38.6, 14.8, 64, 1, true),
     riserMat
   );
-  outerShell.position.y = 6.9;
+  outerShell.scale.set(CRICKET_OVAL_SCALE_X, 1, CRICKET_OVAL_SCALE_Z);
+  outerShell.position.y = 7.4;
   root.add(outerShell);
 
-  // Open-top steel truss sky canopy ring + radial beams (matches cricket daylight reference)
+  // Recessed Vomitory Tunnel Portals around upper/mid concrete gallery
+  const vomGeo = new THREE.BoxGeometry(1.4, 1.35, 0.8);
+  const portalCount = 24;
+  for (let i = 0; i < portalCount; i++) {
+    const a = (i / portalCount) * Math.PI * 2;
+    const vx = Math.sin(a) * 29.2 * CRICKET_OVAL_SCALE_X;
+    const vz = Math.cos(a) * 29.2 * CRICKET_OVAL_SCALE_Z;
+    const portal = new THREE.Mesh(vomGeo, vomitoryMat);
+    portal.position.set(vx, 6.25, vz);
+    portal.lookAt(0, 6.25, 0);
+    root.add(portal);
+  }
+
+  // Open-top cantilevered radial steel lattice sky canopy (matches Reference 4)
   const steelMat = new THREE.MeshStandardMaterial({
     color: 0x475569,
     metalness: 0.82,
@@ -182,33 +212,39 @@ export function buildCricketScene(
     side: THREE.DoubleSide,
   });
   const canopyShadeMat = new THREE.MeshStandardMaterial({
-    color: 0xcbd5e1,
+    color: 0xdbeafe,
     transparent: true,
-    opacity: 0.26,
+    opacity: 0.22,
     roughness: 0.25,
     metalness: 0.55,
     side: THREE.DoubleSide,
   });
 
-  const skyCanopyShade = new THREE.Mesh(new THREE.RingGeometry(24.6, 35.8, 56), canopyShadeMat);
+  const skyCanopyShade = new THREE.Mesh(new THREE.RingGeometry(24.6, 38.8, 64), canopyShadeMat);
   skyCanopyShade.rotation.x = -Math.PI / 2;
-  skyCanopyShade.position.y = 13.8;
+  skyCanopyShade.scale.set(CRICKET_OVAL_SCALE_X, CRICKET_OVAL_SCALE_Z, 1);
+  skyCanopyShade.position.y = 14.8;
   root.add(skyCanopyShade);
 
-  [24.6, 28.2, 31.9, 35.6].forEach((ringR) => {
-    const purlin = new THREE.Mesh(new THREE.TorusGeometry(ringR, 0.14, 6, 56), steelMat);
+  [24.6, 28.0, 31.6, 35.1, 38.6].forEach((ringR) => {
+    const purlin = new THREE.Mesh(new THREE.TorusGeometry(ringR, 0.14, 6, 64), steelMat);
     purlin.rotation.x = Math.PI / 2;
-    purlin.position.y = 13.75;
+    purlin.scale.set(CRICKET_OVAL_SCALE_X, CRICKET_OVAL_SCALE_Z, 1);
+    purlin.position.y = 14.74;
     root.add(purlin);
   });
 
-  const radialBeamGeo = new THREE.BoxGeometry(0.18, 0.24, 11.4);
-  const beamCount = 28;
+  const radialBeamGeo = new THREE.BoxGeometry(0.18, 0.26, 14.2);
+  const beamCount = 40;
   for (let i = 0; i < beamCount; i++) {
     const angle = (i / beamCount) * Math.PI * 2;
     const beam = new THREE.Mesh(radialBeamGeo, steelMat);
-    const midR = 30.1;
-    beam.position.set(Math.sin(angle) * midR, 13.72, Math.cos(angle) * midR);
+    const midR = 31.6;
+    beam.position.set(
+      Math.sin(angle) * midR * CRICKET_OVAL_SCALE_X,
+      14.72,
+      Math.cos(angle) * midR * CRICKET_OVAL_SCALE_Z
+    );
     beam.rotation.y = angle;
     root.add(beam);
   }
@@ -230,7 +266,7 @@ export function buildCricketScene(
     map: scoreboardTex,
     emissive: 0xffffff,
     emissiveMap: scoreboardTex,
-    emissiveIntensity: 0.58,
+    emissiveIntensity: 0.62,
     roughness: 0.3,
   });
   const housingMat = new THREE.MeshStandardMaterial({
@@ -241,18 +277,66 @@ export function buildCricketScene(
 
   [-0.58, 0.58].forEach((theta) => {
     const rBoard = 24.4;
-    const bx = Math.sin(theta) * rBoard;
-    const bz = -Math.cos(theta) * rBoard;
+    const bx = Math.sin(theta) * rBoard * CRICKET_OVAL_SCALE_X;
+    const bz = -Math.cos(theta) * rBoard * CRICKET_OVAL_SCALE_Z;
     const housing = new THREE.Mesh(new THREE.BoxGeometry(8.8, 3.6, 0.4), housingMat);
-    housing.position.set(bx, 12.1, bz);
+    housing.position.set(bx, 12.6, bz);
     housing.lookAt(0, 10.5, 0);
     root.add(housing);
 
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(8.3, 3.2), boardMat);
-    screen.position.set(bx * 0.988, 12.1, bz * 0.988);
+    screen.position.set(bx * 0.988, 12.6, bz * 0.988);
     screen.lookAt(0, 10.5, 0);
     root.add(screen);
   });
+
+  // Dense 360° Oval Stadium Shell Seats & Daylight Crowd Spectators (4,800+ seats)
+  const spacing = isLite ? 0.96 : 0.68;
+  const ovalRows = [
+    { r: 22.1, y: 1.14, color: 0x1e3a5f, occ: 0.04 },
+    { r: 23.1, y: 1.55, color: 0x1e3a5f, occ: 0.02 },
+    { r: 24.4, y: 2.34, color: 0x264b77, occ: 0.02 },
+    { r: 25.4, y: 2.75, color: 0x264b77, occ: 0.03 },
+    { r: 26.6, y: 3.54, color: 0x1e3a5f, occ: 0.02 },
+    { r: 27.6, y: 3.95, color: 0x1e3a5f, occ: 0.02 },
+    { r: 29.5, y: 6.09, color: 0x334155, occ: 0.05 },
+    { r: 30.8, y: 6.55, color: 0x334155, occ: 0.04 },
+    { r: 32.1, y: 7.02, color: 0x334155, occ: 0.04 },
+    { r: 33.4, y: 7.49, color: 0x1e293b, occ: 0.03 },
+    { r: 34.7, y: 7.95, color: 0x1e293b, occ: 0.02 },
+    { r: 36.2, y: 8.9, color: 0x334155, occ: 0.05 },
+    { r: 37.5, y: 9.38, color: 0x334155, occ: 0.03 },
+  ];
+
+  const crowdSlots: CrowdSlot[] = [];
+  for (const row of ovalRows) {
+    crowdSlots.push(
+      ...sampleEllipticalRingSlots({
+        radiusX: row.r * CRICKET_OVAL_SCALE_X,
+        radiusZ: row.r * CRICKET_OVAL_SCALE_Z,
+        y: row.y,
+        spacing,
+        aisleEvery: isLite ? 12 : 16,
+        seatColorHex: row.color,
+        occupancyBias: row.occ,
+      })
+    );
+  }
+
+  const homeColorHex = new THREE.Color(match.homeColor).getHex();
+  const awayColorHex = new THREE.Color(match.awayColor).getHex();
+  const crowd = buildCrowdCluster({
+    slots: crowdSlots,
+    interactiveSeats: seats,
+    baseSeatColor: 0x1e3a5f,
+    altSeatColor: 0x334155,
+    teamColors: [homeColorHex, awayColorHex],
+    occupancy: 0.87,
+    seed: 9817 + event.id.length * 37,
+  });
+  crowd.setPresentationMode(presentationMode);
+  root.add(crowd.group);
+  disposables.push(crowd);
 
   const { seatMeshes, seatsById } = addSeatMeshes(
     root,
@@ -266,13 +350,18 @@ export function buildCricketScene(
     root,
     seatMeshes,
     seatsById,
+    crowdStats: {
+      totalVisualSeats: crowd.totalVisualSeats + seatMeshes.length,
+      totalSpectators: crowd.totalSpectators,
+    },
+    setPresentationMode: (mode) => crowd.setPresentationMode(mode),
     presets: {
       overview: {
-        position: new THREE.Vector3(0, 14.8, 34.5),
-        target: new THREE.Vector3(0, 1.8, -4.0),
+        position: new THREE.Vector3(0, 15.8, 39.5),
+        target: new THREE.Vector3(0, 1.8, -3.5),
       },
       front: {
-        position: new THREE.Vector3(0, 4.6, 21.8),
+        position: new THREE.Vector3(0, 4.8, 22.8),
         target: new THREE.Vector3(0, 0.4, 0),
       },
     },

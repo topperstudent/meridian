@@ -63,6 +63,8 @@ export default function VenueBookingView({
   const [cloudBookedIds, setCloudBookedIds] = useState<string[]>([]);
   const [sessionMyBookedIds, setSessionMyBookedIds] = useState<string[]>([]);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
+  const [presentationMode, setPresentationMode] = useState<'crowd' | 'seats'>('crowd');
+  const [qualityMode, setQualityMode] = useState<'hd' | 'eco'>('hd');
   const [sceneReady, setSceneReady] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
   const [activePreset, setActivePreset] = useState<'overview' | 'front' | 'seat' | 'section' | null>(
@@ -235,14 +237,27 @@ export default function VenueBookingView({
       ? 'stadium'
       : event.venueType === 'cricket'
       ? 'cricket stadium'
+      : event.venueType === 'tennis'
+      ? 'tennis court'
+      : event.venueType === 'badminton'
+      ? 'badminton hall'
+      : event.venueType === 'volleyball'
+      ? 'volleyball arena'
+      : event.venueType === 'kabaddi'
+      ? 'kabaddi arena'
       : 'arena';
 
   const primaryCtaClass =
     event.venueType === 'cinema'
       ? 'bg-rose-600 hover:bg-rose-500 text-white'
-      : event.venueType === 'football' || event.venueType === 'cricket'
+      : event.venueType === 'football' ||
+        event.venueType === 'cricket' ||
+        event.venueType === 'badminton' ||
+        event.venueType === 'tennis'
       ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
-      : event.venueType === 'basketball'
+      : event.venueType === 'basketball' ||
+        event.venueType === 'volleyball' ||
+        event.venueType === 'kabaddi'
       ? 'bg-orange-600 hover:bg-orange-500 text-white'
       : 'bg-blue-600 hover:bg-blue-500 text-white';
 
@@ -358,6 +373,8 @@ export default function VenueBookingView({
           venueChoice={venueChoice}
           seats={displaySeats}
           cameraCommand={cameraCommand}
+          qualityMode={qualityMode}
+          presentationMode={presentationMode}
           onToggleSeat={handleToggleSeat}
           onUserOrbit={() => {
             setActivePreset(null);
@@ -389,7 +406,7 @@ export default function VenueBookingView({
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none fixed inset-0 z-[15] flex flex-col items-center justify-center bg-[#070a12]/80 text-white backdrop-blur-xs"
+          className="pointer-events-none fixed inset-0 z-[15] flex flex-col items-center justify-center bg-[#070a12]/90 text-white"
         >
           <Loader2 className="h-8 w-8 animate-spin text-amber-400" aria-hidden="true" />
           <p className="mt-3 font-display text-sm font-bold text-white">
@@ -492,6 +509,12 @@ export default function VenueBookingView({
           overviewLabel={camLabels.overview}
           frontLabel={camLabels.front}
           sightlineLabel={camLabels.sightline}
+          presentationMode={presentationMode}
+          qualityMode={qualityMode}
+          onTogglePresentationMode={() =>
+            setPresentationMode((m) => (m === 'crowd' ? 'seats' : 'crowd'))
+          }
+          onToggleQualityMode={() => setQualityMode((q) => (q === 'hd' ? 'eco' : 'hd'))}
           onPreset={(mode, tierKey) => handleCameraPreset(mode, tierKey)}
           onLeaveSeat={handleLeaveSeat}
           onSwitchTo2D={() => setViewMode('2d')}
@@ -532,6 +555,12 @@ export default function VenueBookingView({
         pricing={pricing}
         primaryCtaClass={primaryCtaClass}
         mobileSheetOpen={mobileSheetOpen}
+        presentationMode={presentationMode}
+        qualityMode={qualityMode}
+        onTogglePresentationMode={() =>
+          setPresentationMode((m) => (m === 'crowd' ? 'seats' : 'crowd'))
+        }
+        onToggleQualityMode={() => setQualityMode((q) => (q === 'hd' ? 'eco' : 'hd'))}
         onToggleSheet={() => setMobileSheetOpen((v) => !v)}
         onCloseSheet={() => setMobileSheetOpen(false)}
         onSwitchShowtime={handleSwitchShowtime}

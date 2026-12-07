@@ -369,9 +369,44 @@ export default function SecureCheckoutModal({
         return;
       }
 
-      setStep('sandbox_pay');
-      setBusy(false);
-      submittingRef.current = false;
+      const simRes = await safeFetchJson<{
+        ok?: boolean;
+        razorpayPaymentId?: string;
+        razorpaySignature?: string;
+        error?: string;
+      }>('/api/payments/razorpay/test-simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lockId: orderState.lockId,
+          orderId: orderState.orderId,
+        }),
+      });
+
+      if (
+        !simRes.ok ||
+        !simRes.data?.ok ||
+        !simRes.data.razorpayPaymentId ||
+        !simRes.data.razorpaySignature
+      ) {
+        await releaseActiveLock(orderState.lockId);
+        setActiveOrder(null);
+        setFailureReason(simRes.error || simRes.data?.error || 'Test mode simulation expired.');
+        setStep('failed');
+        setBusy(false);
+        submittingRef.current = false;
+        return;
+      }
+
+      await verifyPaymentWithServer(
+        orderState,
+        {
+          razorpay_order_id: orderState.orderId,
+          razorpay_payment_id: simRes.data.razorpayPaymentId,
+          razorpay_signature: simRes.data.razorpaySignature,
+        },
+        selectedMethod
+      );
     } catch {
       setErrorMsg('Unexpected error preparing checkout.');
       setBusy(false);

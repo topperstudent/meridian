@@ -69,6 +69,7 @@ function getStatusBadgeInfo(booking: ConfirmedBooking): {
 }
 
 function downloadTicketPng(booking: ConfirmedBooking, qrDataUrl: string | null, dateLabel: string) {
+  if (booking.paymentStatus === 'cancelled') return;
   const w = 740;
   const h = 460;
   const canvas = document.createElement('canvas');
@@ -179,7 +180,11 @@ export default function TicketPassModal({
     if (booking.venueType === 'football') {
       return '/src/assets/images/football_stadium_night_1796533408139.webp';
     }
-    if (booking.venueType === 'basketball') {
+    if (
+      booking.venueType === 'basketball' ||
+      booking.venueType === 'badminton' ||
+      booking.venueType === 'volleyball'
+    ) {
       return '/src/assets/images/basketball_arena_night_1796548121549.jpg';
     }
     return '/src/assets/images/concert_arena_show_1796533408837.webp';
@@ -531,23 +536,27 @@ export default function TicketPassModal({
 
         {/* Footer Actions */}
         <div className="no-print flex flex-wrap gap-2 border-t border-slate-200 bg-slate-50 px-4 pt-3.5 pb-safe sm:px-6 sm:pb-4">
-          <button
-            type="button"
-            onClick={() => downloadTicketPng(booking, qrDataUrl, eventDateLabel)}
-            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer sm:text-sm"
-          >
-            <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Save PNG</span>
-          </button>
+          {status !== 'cancelled' && (
+            <>
+              <button
+                type="button"
+                onClick={() => downloadTicketPng(booking, qrDataUrl, eventDateLabel)}
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer sm:text-sm"
+              >
+                <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Save PNG</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer sm:text-sm"
-          >
-            <Printer className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Print</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer sm:text-sm"
+              >
+                <Printer className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Print</span>
+              </button>
+            </>
+          )}
 
           <button
             type="button"

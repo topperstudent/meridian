@@ -12,7 +12,27 @@ import EventCard from './catalog/EventCard';
 import FeaturedHeroBanner from './catalog/FeaturedHeroBanner';
 import type { CategoryFilter } from './TopNav';
 
-type SportSubFilter = 'All' | 'Football' | 'Cricket' | 'Basketball';
+type SportSubFilter =
+  | 'All'
+  | 'Football'
+  | 'Cricket'
+  | 'Basketball'
+  | 'Tennis'
+  | 'Badminton'
+  | 'Volleyball'
+  | 'Kabaddi';
+
+function isSportsCategory(category: EventItem['category']): boolean {
+  return (
+    category === 'Football' ||
+    category === 'Cricket' ||
+    category === 'Basketball' ||
+    category === 'Tennis' ||
+    category === 'Badminton' ||
+    category === 'Volleyball' ||
+    category === 'Kabaddi'
+  );
+}
 
 interface EventCatalogProps {
   events: EventItem[];
@@ -101,10 +121,7 @@ export default function EventCatalog({
   const gridEvents = useMemo(() => {
     const matchesSearch = (ev: EventItem): boolean => {
       if (!normalizedSearch) return true;
-      const sportText =
-        ev.category === 'Football' || ev.category === 'Cricket' || ev.category === 'Basketball'
-          ? 'sports'
-          : '';
+      const sportText = isSportsCategory(ev.category) ? 'sports' : '';
       if (
         ev.title.toLowerCase().includes(normalizedSearch) ||
         ev.subtitle.toLowerCase().includes(normalizedSearch) ||
@@ -130,7 +147,7 @@ export default function EventCatalog({
           : orderedEvents
         : activeCategory === 'Sports'
         ? orderedEvents.filter((e) => {
-            if (e.category !== 'Football' && e.category !== 'Cricket' && e.category !== 'Basketball') {
+            if (!isSportsCategory(e.category)) {
               return false;
             }
             return sportSubFilter === 'All' ? true : e.category === sportSubFilter;
@@ -418,6 +435,10 @@ export default function EventCatalog({
                 { id: 'Football', label: 'Football (Pitch)', activeClass: 'bg-emerald-600 text-white' },
                 { id: 'Cricket', label: 'Cricket (Oval)', activeClass: 'bg-sky-600 text-white' },
                 { id: 'Basketball', label: 'Basketball (Court)', activeClass: 'bg-orange-600 text-white' },
+                { id: 'Tennis', label: 'Tennis (Center Court)', activeClass: 'bg-cyan-700 text-white' },
+                { id: 'Badminton', label: 'Badminton (Shuttle)', activeClass: 'bg-teal-700 text-white' },
+                { id: 'Volleyball', label: 'Volleyball (Taraflex)', activeClass: 'bg-indigo-600 text-white' },
+                { id: 'Kabaddi', label: 'Kabaddi (Raid Mat)', activeClass: 'bg-rose-700 text-white' },
               ] as const
             ).map((sub) => {
               const active = sportSubFilter === sub.id;

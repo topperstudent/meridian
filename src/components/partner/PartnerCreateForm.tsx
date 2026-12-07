@@ -78,6 +78,46 @@ const CATEGORY_PRESETS: Record<
     seatCount: '200',
     venueStyle: 'hoops_dome',
   },
+  Tennis: {
+    hall: 'Center Court · Blue Hard Surface',
+    features: 'Open-Air Canopy Ring · Umpire High-Chair · Baseline VIP',
+    showtimes: '18:00 First Serve, 20:30 Night Session',
+    front: '950',
+    mid: '2100',
+    vip: '4600',
+    seatCount: '200',
+    venueStyle: 'tennis_open',
+  },
+  Badminton: {
+    hall: 'Show Court 1 · Emerald BWF Mat',
+    features: 'Draft-Free Indoor Bowl · Overhead Cube · Netline VIP',
+    showtimes: '17:30 Session, 20:00 Prime Court',
+    front: '700',
+    mid: '1450',
+    vip: '3100',
+    seatCount: '200',
+    venueStyle: 'badminton_indoor',
+  },
+  Volleyball: {
+    hall: 'Taraflex Court · Indoor Bowl',
+    features: 'Two-Tone Pro Court · Net Antennas · Courtside VIP',
+    showtimes: '19:00 First Serve',
+    front: '600',
+    mid: '1250',
+    vip: '2700',
+    seatCount: '200',
+    venueStyle: 'volleyball_arena',
+  },
+  Kabaddi: {
+    hall: 'Raid Championship Mat · Bowl',
+    features: 'Baulk & Bonus Line Mat · Raid Clock Cube · Matside VIP',
+    showtimes: '20:00 Raid Kick-off',
+    front: '650',
+    mid: '1400',
+    vip: '3100',
+    seatCount: '200',
+    venueStyle: 'kabaddi_mat',
+  },
   Shows: {
     hall: 'Main Pavilion · Thrust Stage',
     features: '360° Line-Array Audio · VIP Floor Rings · IMAG Wings',
@@ -141,12 +181,24 @@ export default function PartnerCreateForm({
         ? 'cricket'
         : category === 'Basketball'
         ? 'basketball'
+        : category === 'Tennis'
+        ? 'tennis'
+        : category === 'Badminton'
+        ? 'badminton'
+        : category === 'Volleyball'
+        ? 'volleyball'
+        : category === 'Kabaddi'
+        ? 'kabaddi'
         : 'show';
 
     if (targetType === 'cinema') return ['Standard (₹)', 'Club (₹)', 'Recliner (₹)'];
     if (targetType === 'football') return ['Upper Stand (₹)', 'Lower (₹)', 'Pitch VIP (₹)'];
     if (targetType === 'cricket') return ['Upper Deck (₹)', 'Lower Bowl (₹)', 'Pavilion VIP (₹)'];
     if (targetType === 'basketball') return ['Upper Deck (₹)', 'Lower Bowl (₹)', 'Courtside (₹)'];
+    if (targetType === 'tennis') return ['Upper Ring (₹)', 'Lower Bowl (₹)', 'Baseline VIP (₹)'];
+    if (targetType === 'badminton') return ['Upper Deck (₹)', 'Lower Bowl (₹)', 'Netline VIP (₹)'];
+    if (targetType === 'volleyball') return ['Upper Deck (₹)', 'Lower Bowl (₹)', 'Courtside (₹)'];
+    if (targetType === 'kabaddi') return ['Upper Gallery (₹)', 'Lower Bowl (₹)', 'Matside VIP (₹)'];
     return ['Balcony (₹)', 'Lower Bowl (₹)', 'VIP Floor (₹)'];
   }, [mode, existingEventId, events, category]);
 
@@ -289,8 +341,20 @@ export default function PartnerCreateForm({
           <>
             <div>
               <span id="listing-category-label" className="block text-xs font-semibold text-slate-800">Category</span>
-              <div role="group" aria-labelledby="listing-category-label" className="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-5">
-                {(['Movies', 'Football', 'Cricket', 'Basketball', 'Shows'] as const).map((cat) => (
+              <div role="group" aria-labelledby="listing-category-label" className="mt-1.5 grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+                {(
+                  [
+                    'Movies',
+                    'Football',
+                    'Cricket',
+                    'Basketball',
+                    'Tennis',
+                    'Badminton',
+                    'Volleyball',
+                    'Kabaddi',
+                    'Shows',
+                  ] as const
+                ).map((cat) => (
                   <button
                     key={cat}
                     type="button"
@@ -304,10 +368,10 @@ export default function PartnerCreateForm({
                   >
                     {cat === 'Movies' ? (
                       <Film className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    ) : cat === 'Football' || cat === 'Cricket' || cat === 'Basketball' ? (
-                      <Trophy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    ) : (
+                    ) : cat === 'Shows' ? (
                       <Music className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Trophy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     )}
                     <span className="truncate">{cat}</span>
                   </button>
@@ -331,6 +395,10 @@ export default function PartnerCreateForm({
             <option value="box_stadium">Football · Compact 4-Sided Box Stadium</option>
             <option value="cricket_day">Cricket · Open-Sky Daylight Oval</option>
             <option value="hoops_dome">Basketball · Pro Hardwood Arena</option>
+            <option value="tennis_open">Tennis · Center Court Hard/Clay Bowl</option>
+            <option value="badminton_indoor">Badminton · Emerald Shuttle Indoor Dome</option>
+            <option value="volleyball_arena">Volleyball · Taraflex Pro Arena</option>
+            <option value="kabaddi_mat">Kabaddi · Pro Raid Mat Arena</option>
             <option value="concert_bowl">Concert · 360° Arena Stage</option>
           </select>
         </div>
@@ -346,6 +414,14 @@ export default function PartnerCreateForm({
                   ? 'Cricket Match Fixture (e.g. India vs Australia)'
                   : category === 'Basketball'
                   ? 'Basketball Match (e.g. Mumbai Surge vs Pune Hoop)'
+                  : category === 'Tennis'
+                  ? 'Tennis Match (e.g. Nagal vs De Minaur)'
+                  : category === 'Badminton'
+                  ? 'Badminton Tie (e.g. Sindhu vs Yamaguchi)'
+                  : category === 'Volleyball'
+                  ? 'Volleyball Match (e.g. Bengaluru vs Mumbai)'
+                  : category === 'Kabaddi'
+                  ? 'Kabaddi Match (e.g. Puneri Paltan vs U Mumba)'
                   : 'Concert / Show Title'}
               </label>
               <input
@@ -362,6 +438,14 @@ export default function PartnerCreateForm({
                     ? 'e.g. IND vs AUS · 2nd T20I'
                     : category === 'Basketball'
                     ? 'e.g. Mumbai Surge vs Bengaluru Ballers'
+                    : category === 'Tennis'
+                    ? 'e.g. Mumbai Open · Singles Final'
+                    : category === 'Badminton'
+                    ? 'e.g. India Masters · Show Court 1'
+                    : category === 'Volleyball'
+                    ? 'e.g. Bengaluru Torpedoes vs Mumbai Meteors'
+                    : category === 'Kabaddi'
+                    ? 'e.g. U Mumba vs Puneri Paltan'
                     : 'e.g. Arijit Symphony Live'
                 }
                 value={title}

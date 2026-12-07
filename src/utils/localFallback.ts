@@ -270,6 +270,14 @@ export function localCreateListing(
       ? 'cricket'
       : category === 'Basketball'
       ? 'basketball'
+      : category === 'Tennis'
+      ? 'tennis'
+      : category === 'Badminton'
+      ? 'badminton'
+      : category === 'Volleyball'
+      ? 'volleyball'
+      : category === 'Kabaddi'
+      ? 'kabaddi'
       : 'show';
 
   const baseEvents = events.length > 0 ? events : EVENTS;
@@ -299,21 +307,35 @@ export function localCreateListing(
         ? '/src/assets/images/hero_eetha_cinema_1796533406131.webp'
         : category === 'Football'
         ? '/src/assets/images/football_stadium_night_1796533408139.webp'
-        : category === 'Cricket'
+        : category === 'Cricket' || category === 'Tennis' || category === 'Kabaddi'
         ? '/src/assets/images/concert_arena_show_1796533408837.webp'
-        : category === 'Basketball'
+        : category === 'Basketball' || category === 'Badminton' || category === 'Volleyball'
         ? '/src/assets/images/basketball_arena_night_1796548121549.jpg'
         : '/src/assets/images/concert_arena_show_1796533408837.webp';
 
     const parts = eventTitle.split(/\s+vs\s+/i);
     const matchMeta =
-      venueType === 'football' || venueType === 'basketball' || venueType === 'cricket'
+      venueType === 'football' ||
+      venueType === 'basketball' ||
+      venueType === 'cricket' ||
+      venueType === 'tennis' ||
+      venueType === 'badminton' ||
+      venueType === 'volleyball' ||
+      venueType === 'kabaddi'
         ? {
             competition:
               venueType === 'basketball'
                 ? 'PRO HARDWOOD SERIES · LIVE FIXTURE'
                 : venueType === 'cricket'
                 ? 'CRICKET STADIUM SERIES · LIVE FIXTURE'
+                : venueType === 'tennis'
+                ? 'CENTER COURT TENNIS · LIVE MATCH'
+                : venueType === 'badminton'
+                ? 'BWF BADMINTON SERIES · SHOW COURT'
+                : venueType === 'volleyball'
+                ? 'PRO VOLLEYBALL · LIVE MATCH'
+                : venueType === 'kabaddi'
+                ? 'PRO KABADDI LEAGUE · LIVE RAID'
                 : 'MATCHDAY · FLOODLIGHT FIXTURE',
             homeTeam: (parts[0] || 'Home Squad').trim().slice(0, 28),
             awayTeam: (parts[1] || 'Visitors').trim().slice(0, 28),
@@ -321,9 +343,13 @@ export function localCreateListing(
               (parts[0] || 'HOME').replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'HOME',
             awayShort:
               (parts[1] || 'AWAY').replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'AWAY',
-            homeColor: '#0284c7',
+            homeColor: venueType === 'badminton' ? '#059669' : '#0284c7',
             awayColor:
-              venueType === 'basketball' ? '#ea580c' : venueType === 'cricket' ? '#eab308' : '#e11d48',
+              venueType === 'basketball' || venueType === 'volleyball'
+                ? '#ea580c'
+                : venueType === 'cricket'
+                ? '#eab308'
+                : '#e11d48',
           }
         : undefined;
 

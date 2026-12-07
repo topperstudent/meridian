@@ -80,7 +80,7 @@
         },
         "category": {
           "type": "string",
-          "enum": ["Movies", "Football", "Cricket", "Basketball", "Shows"]
+          "enum": ["Movies", "Football", "Cricket", "Basketball", "Tennis", "Badminton", "Volleyball", "Kabaddi", "Shows"]
         },
         "title": {
           "type": "string",
@@ -144,6 +144,10 @@
             "box_stadium",
             "cricket_day",
             "hoops_dome",
+            "tennis_open",
+            "badminton_indoor",
+            "volleyball_arena",
+            "kabaddi_mat",
             "concert_bowl"
           ]
         },
@@ -258,7 +262,7 @@
         },
         "venueType": {
           "type": "string",
-          "enum": ["cinema", "football", "cricket", "basketball", "show"]
+          "enum": ["cinema", "football", "cricket", "basketball", "tennis", "badminton", "volleyball", "kabaddi", "show"]
         },
         "showtime": {
           "type": "string",
