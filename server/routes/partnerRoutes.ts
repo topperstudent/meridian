@@ -1,5 +1,6 @@
 import type { Express, NextFunction, Request, Response } from 'express';
 import type { PartnerAuthSession, PartnerListingService } from '../listings.ts';
+import type { BookingSecurityService } from '../security.ts';
 
 interface AuthedRequest extends Request {
   partnerSession?: PartnerAuthSession;
@@ -9,13 +10,14 @@ function isPlainObject(val: unknown): val is Record<string, unknown> {
   return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
 }
 
-/** Register organizer/admin auth routes and partner catalog CRUD endpoints. */
+/** Register organizer/admin auth routes, partner catalog CRUD, and payment ledger endpoints. */
 export function registerPartnerRoutes(params: {
   app: Express;
   listingService: PartnerListingService;
+  securityService?: BookingSecurityService;
   authRateLimit: (req: Request, res: Response, next: NextFunction) => void;
 }): void {
-  const { app, listingService, authRateLimit } = params;
+  const { app, listingService, securityService, authRateLimit } = params;
 
   function requirePartnerAuth(req: AuthedRequest, res: Response, next: NextFunction) {
     const session = listingService.verifyAuthToken(req.headers.authorization);
@@ -96,6 +98,25 @@ export function registerPartnerRoutes(params: {
     const session = req.partnerSession!;
     const listings = listingService.getManagedListings(session);
     res.json({ ok: true, listings, events: listingService.getPublicCatalog() });
+  });
+
+  app.get('/api/partner/payments', requirePartnerAuth, (req: AuthedRequest, res: Response) => {
+    const session = req.partnerSession!;
+    if (!securityService) {
+      res.status(503).json({ ok: false, error: 'Payment ledger service unavailable.' });
+      return;
+    }
+    const managedVenues = listingService.getManagedListings(session);
+    const managedVenueIds = new Set(managedVenues.map((v) => v.venueId));
+    const ledger = securityService.getPartnerPayments(managedVenueIds, session.role === 'admin');
+    const paymentCfg = securityService.getPublicPaymentConfig();
+    res.json({
+      ok: true,
+      mode: paymentCfg.mode,
+      razorpayConfigured: paymentCfg.razorpayConfigured,
+      summary: ledger.summary,
+      transactions: ledger.transactions,
+    });
   });
 
   app.post(

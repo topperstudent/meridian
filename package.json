@@ -11,7 +11,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "lint:rules": "eslint .",
-    "test": "tsx --test firestore.rules.test.ts server/security.test.ts server/listings.test.ts server/hackathonFlow.test.ts server/storage.test.ts server/rateLimit.test.ts src/utils/bookingLogic.test.ts src/utils/apiClient.test.ts",
+    "test": "tsx --test firestore.rules.test.ts server/security.test.ts server/listings.test.ts server/hackathonFlow.test.ts server/pentest.test.ts server/storage.test.ts server/rateLimit.test.ts src/utils/bookingLogic.test.ts src/utils/apiClient.test.ts",
     "ci": "npm run lint && npm run lint:rules && npm test && npm run build"
   },
   "dependencies": {

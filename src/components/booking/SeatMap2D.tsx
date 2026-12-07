@@ -173,6 +173,8 @@ export default function SeatMap2D({
       ? `${venueChoice.hallOrGround} · SCREEN THIS WAY`
       : event.venueType === 'football'
       ? `${venueChoice.hallOrGround} · PITCH CENTER`
+      : event.venueType === 'cricket'
+      ? `${venueChoice.hallOrGround} · 22-YARD PITCH`
       : event.venueType === 'basketball'
       ? `${venueChoice.hallOrGround} · HARDWOOD COURT`
       : `${venueChoice.hallOrGround} · MAIN STAGE THIS WAY`;
@@ -280,7 +282,7 @@ export default function SeatMap2D({
           <span className="inline-flex items-center gap-1.5">
             <span
               aria-hidden="true"
-              className="inline-flex h-4 w-4 items-center justify-center rounded-md border border-amber-300 bg-amber-500 text-[10px] font-bold text-slate-950"
+              className="inline-flex h-4 w-4 items-center justify-center rounded-md border border-emerald-300 bg-emerald-500 text-[10px] font-bold text-slate-950"
             >
               ✓
             </span>
@@ -289,7 +291,14 @@ export default function SeatMap2D({
           <span className="inline-flex items-center gap-1.5">
             <span
               aria-hidden="true"
-              className="h-4 w-4 rounded-md border border-rose-900 bg-rose-950/80"
+              className="h-4 w-4 rounded-md border border-orange-300 bg-orange-500"
+            />
+            Your Booked
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="h-4 w-4 rounded-md border border-rose-500 bg-rose-600"
             />
             Booked
           </span>
@@ -327,6 +336,7 @@ export default function SeatMap2D({
                       {rowGroup.seats.map((seat) => {
                         const isSelected = seat.status === 'selected';
                         const isBooked = seat.status === 'booked';
+                        const isMine = isBooked && Boolean(seat.bookedByMe);
                         const isSightline = seatedSeatId === seat.id;
 
                         return (
@@ -343,7 +353,9 @@ export default function SeatMap2D({
                               aria-label={`Seat ${seat.id}, ${seat.section}, ${formatINR(
                                 seat.price
                               )}, ${
-                                isBooked
+                                isMine
+                                  ? 'Your Booked Seat'
+                                  : isBooked
                                   ? 'Booked'
                                   : isSelected
                                   ? 'Selected'
@@ -352,10 +364,12 @@ export default function SeatMap2D({
                               onClick={() => handleSeatClick(seat)}
                               onKeyDown={(e) => handleSeatKeyDown(seat.id, e)}
                               className={`inline-flex h-10 min-w-[44px] items-center justify-center gap-1 rounded-lg border px-2 font-mono text-xs font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${
-                                isBooked
-                                  ? 'cursor-not-allowed border-rose-900/70 bg-rose-950/60 text-rose-300/60 line-through'
+                                isMine
+                                  ? 'cursor-not-allowed border-orange-300 bg-orange-500 text-slate-950 shadow-sm'
+                                  : isBooked
+                                  ? 'cursor-not-allowed border-rose-500/80 bg-rose-600/85 text-white/85 line-through'
                                   : isSelected
-                                  ? 'cursor-pointer border-amber-300 bg-amber-400 text-slate-950 shadow-sm'
+                                  ? 'cursor-pointer border-emerald-300 bg-emerald-500 text-slate-950 shadow-sm'
                                   : 'cursor-pointer border-sky-400/50 bg-sky-500/20 text-sky-100 hover:bg-sky-500/40'
                               }`}
                             >

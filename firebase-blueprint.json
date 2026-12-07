@@ -80,7 +80,7 @@
         },
         "category": {
           "type": "string",
-          "enum": ["Movies", "Football", "Basketball", "Shows"]
+          "enum": ["Movies", "Football", "Cricket", "Basketball", "Shows"]
         },
         "title": {
           "type": "string",
@@ -107,6 +107,7 @@
           "enum": [
             "mumbai-bandra",
             "mumbai-andheri",
+            "pune-deccan",
             "bengaluru-indiranagar",
             "delhi-saket"
           ]
@@ -132,6 +133,19 @@
         "vibe": {
           "type": "string",
           "enum": ["crimson", "cobalt", "emerald"]
+        },
+        "venueStyle": {
+          "type": "string",
+          "enum": [
+            "imax_classic",
+            "epiq_slope",
+            "luxury_dome",
+            "bowl_night",
+            "box_stadium",
+            "cricket_day",
+            "hoops_dome",
+            "concert_bowl"
+          ]
         },
         "showtimes": {
           "type": "array"
@@ -244,7 +258,7 @@
         },
         "venueType": {
           "type": "string",
-          "enum": ["cinema", "football", "basketball", "show"]
+          "enum": ["cinema", "football", "cricket", "basketball", "show"]
         },
         "showtime": {
           "type": "string",
@@ -265,7 +279,7 @@
         },
         "paymentMethod": {
           "type": "string",
-          "enum": ["upi", "card", "netbanking", "razorpay"]
+          "enum": ["upi", "card", "netbanking", "wallet", "emi", "paylater", "razorpay"]
         },
         "passLabel": {
           "type": "string",

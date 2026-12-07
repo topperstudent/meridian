@@ -306,7 +306,7 @@ export function createMeridianApp(options: CreateAppOptions = {}) {
     });
   });
 
-  registerPartnerRoutes({ app, listingService, authRateLimit });
+  registerPartnerRoutes({ app, listingService, securityService, authRateLimit });
   registerBookingRoutes({
     app,
     securityService,

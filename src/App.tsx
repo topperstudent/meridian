@@ -4,7 +4,7 @@
  */
 
 import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CustomerSession } from './components/CustomerAuthModal';
 import EventCatalog from './components/EventCatalog';
 import type { PartnerSession } from './components/PartnerStudio';
@@ -28,6 +28,7 @@ import {
 import { safeFetchJson } from './utils/apiClient';
 import {
   detectNearestAreaFromCoords,
+  resolveAreaFromCityInput,
   type ConfirmedBooking,
 } from './utils/bookingLogic';
 
@@ -40,6 +41,10 @@ const MovieClipModal = lazy(() => import('./components/MovieClipModal'));
 const TicketVerifyView = lazy(() => import('./components/TicketVerifyView'));
 
 const AREA_STORAGE_KEY = 'meridian_area_id_v1';
+const CITY_STORAGE_KEY = 'meridian_user_city_v1';
+const CUSTOMER_SESSION_STORAGE_KEY = 'meridian_customer_session_v1';
+const BOOKINGS_STORAGE_KEY = 'meridian_my_bookings_v1';
+const LOCATION_PROMPT_KEY = 'meridian_location_prompted_v1';
 
 interface VerifyRouteState {
   bookingId: string;
@@ -82,6 +87,67 @@ function readInitialAreaId(): string {
   return AREA_OPTIONS[0].id;
 }
 
+function readInitialCityQuery(): string {
+  try {
+    return window.localStorage.getItem(CITY_STORAGE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function readSavedCustomerSession(): CustomerSession | null {
+  try {
+    const raw = window.localStorage.getItem(CUSTOMER_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CustomerSession>;
+    if (
+      typeof parsed?.token === 'string' &&
+      parsed.token.length > 0 &&
+      typeof parsed?.maskedPhone === 'string' &&
+      typeof parsed?.rawPhone === 'string'
+    ) {
+      return {
+        token: parsed.token,
+        maskedPhone: parsed.maskedPhone,
+        rawPhone: parsed.rawPhone,
+        city: typeof parsed.city === 'string' ? parsed.city : '',
+      };
+    }
+  } catch {
+    // ignore malformed cache
+  }
+  return null;
+}
+
+function readSavedBookings(): ConfirmedBooking[] {
+  try {
+    const raw = window.localStorage.getItem(BOOKINGS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.filter(
+        (b): b is ConfirmedBooking =>
+          Boolean(b && typeof b.bookingId === 'string' && Array.isArray(b.seats))
+      );
+    }
+  } catch {
+    // ignore malformed cache
+  }
+  return [];
+}
+
+function buildSlotMapFromBookings(bookings: ConfirmedBooking[]): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  for (const b of bookings) {
+    if (b.paymentStatus === 'cancelled') continue;
+    const venuePart = b.venueId ?? b.venueName;
+    const slotKey = `${b.eventId}::${venuePart}::${b.showtime}`;
+    const existing = map.get(slotKey) ?? [];
+    map.set(slotKey, Array.from(new Set([...existing, ...b.seats.map((s) => s.id)])));
+  }
+  return map;
+}
+
 interface ActiveBookingSession {
   event: EventItem;
   venue: VenueLocationOption;
@@ -108,15 +174,25 @@ export default function App() {
   const [appMode, setAppMode] = useState<AppMode>('catalog');
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>('All');
   const [areaId, setAreaId] = useState<string>(readInitialAreaId);
-  const [manualAreaPinned, setManualAreaPinned] = useState(false);
+  const [cityQuery, setCityQuery] = useState<string>(readInitialCityQuery);
+  const [showLocationPrompt, setShowLocationPrompt] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(LOCATION_PROMPT_KEY) !== '1';
+    } catch {
+      return false;
+    }
+  });
+  const [manualAreaPinned, setManualAreaPinned] = useState(() => readInitialCityQuery().length > 0);
   const [detectingArea, setDetectingArea] = useState(false);
   const [areaStatusNote, setAreaStatusNote] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<'nearest' | 'cheapest'>('nearest');
   const [clipEvent, setClipEvent] = useState<EventItem | null>(null);
   const [pickerEvent, setPickerEvent] = useState<EventItem | null>(null);
   const [activeSession, setActiveSession] = useState<ActiveBookingSession | null>(null);
-  const [bookedBySlot, setBookedBySlot] = useState<Map<string, string[]>>(() => new Map());
-  const [bookings, setBookings] = useState<ConfirmedBooking[]>([]);
+  const [bookings, setBookings] = useState<ConfirmedBooking[]>(readSavedBookings);
+  const [bookedBySlot, setBookedBySlot] = useState<Map<string, string[]>>(() =>
+    buildSlotMapFromBookings(readSavedBookings())
+  );
   const [bookingsOpen, setBookingsOpen] = useState(false);
   const [verifyRoute, setVerifyRoute] = useState<VerifyRouteState | null>(
     parseVerifyRouteFromLocation
@@ -128,30 +204,76 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Customer mobile session (screen-based OTP, kept in JS memory)
-  const [customerSession, setCustomerSession] = useState<CustomerSession | null>(null);
+  // Persisted customer mobile + city session (survives page reloads)
+  const [customerSession, setCustomerSession] = useState<CustomerSession | null>(
+    readSavedCustomerSession
+  );
   const [customerAuthOpen, setCustomerAuthOpen] = useState(false);
 
   // Partner / Admin auth token kept strictly in JS memory
   const [partnerToken, setPartnerToken] = useState<string | null>(null);
   const [partnerSession, setPartnerSession] = useState<PartnerSession | null>(null);
 
-  const handleManualAreaChange = useCallback((nextAreaId: string) => {
-    setAreaId(nextAreaId);
-    setManualAreaPinned(true);
-    setAreaStatusNote(null);
+  useEffect(() => {
     try {
-      window.localStorage.setItem(AREA_STORAGE_KEY, nextAreaId);
+      if (customerSession) {
+        window.localStorage.setItem(CUSTOMER_SESSION_STORAGE_KEY, JSON.stringify(customerSession));
+      } else {
+        window.localStorage.removeItem(CUSTOMER_SESSION_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage write failures
+    }
+  }, [customerSession]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(BOOKINGS_STORAGE_KEY, JSON.stringify(bookings.slice(0, 50)));
+    } catch {
+      // ignore storage write failures
+    }
+  }, [bookings]);
+
+  const dismissLocationPrompt = useCallback(() => {
+    setShowLocationPrompt(false);
+    try {
+      window.localStorage.setItem(LOCATION_PROMPT_KEY, '1');
     } catch {
       // ignore storage errors
     }
   }, []);
 
+  const handleManualCityChange = useCallback(
+    (nextCity: string) => {
+      setCityQuery(nextCity);
+      const clean = nextCity.trim();
+      if (clean) {
+        const matched = resolveAreaFromCityInput(clean);
+        setAreaId(matched.id);
+        setManualAreaPinned(true);
+        try {
+          window.localStorage.setItem(AREA_STORAGE_KEY, matched.id);
+        } catch {
+          // ignore
+        }
+      } else {
+        setManualAreaPinned(false);
+      }
+      setAreaStatusNote(null);
+      try {
+        window.localStorage.setItem(CITY_STORAGE_KEY, nextCity);
+      } catch {
+        // ignore storage errors
+      }
+    },
+    []
+  );
+
   const detectAreaFromBrowser = useCallback(
     (opts?: { silentOnDeny?: boolean }) => {
       if (typeof navigator === 'undefined' || !navigator.geolocation) {
         if (!opts?.silentOnDeny) {
-          setAreaStatusNote('GPS unavailable — pick your area above');
+          setAreaStatusNote('GPS unavailable — type your city above');
         }
         return;
       }
@@ -164,10 +286,13 @@ export default function App() {
             pos.coords.longitude
           );
           setAreaId(match.area.id);
+          setCityQuery(match.area.city);
           setManualAreaPinned(false);
           setAreaStatusNote(`Located: ${match.area.shortLabel}`);
+          dismissLocationPrompt();
           try {
             window.localStorage.setItem(AREA_STORAGE_KEY, match.area.id);
+            window.localStorage.setItem(CITY_STORAGE_KEY, match.area.city);
           } catch {
             // ignore
           }
@@ -176,13 +301,13 @@ export default function App() {
         () => {
           setDetectingArea(false);
           if (!opts?.silentOnDeny) {
-            setAreaStatusNote('Location denied — select your area manually');
+            setAreaStatusNote('Location denied — enter your city manually');
           }
         },
         { enableHighAccuracy: false, timeout: 6000, maximumAge: 300000 }
       );
     },
-    []
+    [dismissLocationPrompt]
   );
 
   const refreshCatalog = useCallback(async () => {
@@ -226,6 +351,17 @@ export default function App() {
       }
       return Array.from(byId.values());
     });
+    setBookedBySlot((prev) => {
+      const next = new Map(prev);
+      for (const b of incoming) {
+        if (b.paymentStatus === 'cancelled') continue;
+        const venuePart = b.venueId ?? b.venueName;
+        const slotKey = `${b.eventId}::${venuePart}::${b.showtime}`;
+        const existing = next.get(slotKey) ?? [];
+        next.set(slotKey, Array.from(new Set([...existing, ...b.seats.map((s) => s.id)])));
+      }
+      return next;
+    });
   }, []);
 
   useEffect(() => {
@@ -253,12 +389,23 @@ export default function App() {
           headers: { Authorization: `Bearer ${token}` },
         }
       );
+      if (res.status === 401) {
+        setCustomerSession(null);
+        return;
+      }
       if (res.ok && res.data?.ok && Array.isArray(res.data.bookings)) {
         mergeBookings(res.data.bookings);
       }
     },
     [mergeBookings]
   );
+
+  // Automatically hydrate bookings on page load whenever a saved login token exists
+  useEffect(() => {
+    if (customerSession?.token) {
+      void hydrateCustomerBookings(customerSession.token);
+    }
+  }, [customerSession?.token, hydrateCustomerBookings]);
 
   const handleSelectCategory = useCallback((cat: CategoryFilter) => {
     setAppMode('catalog');
@@ -403,6 +550,22 @@ export default function App() {
     ? `${activeSession.event.id}::${activeSession.venue.id}::${activeSession.showtime}`
     : '';
 
+  const activeMyBookedSeatIds = useMemo(() => {
+    if (!activeSession) return [];
+    const ids = new Set<string>();
+    for (const b of bookings) {
+      if (b.paymentStatus === 'cancelled') continue;
+      if (
+        b.eventId === activeSession.event.id &&
+        (b.venueId === activeSession.venue.id || b.venueName === activeSession.venue.name) &&
+        b.showtime === activeSession.showtime
+      ) {
+        for (const s of b.seats) ids.add(s.id);
+      }
+    }
+    return Array.from(ids);
+  }, [activeSession, bookings]);
+
   const handleExitVerifyView = useCallback(() => {
     setVerifyRoute(null);
     if (typeof window !== 'undefined' && window.history?.pushState) {
@@ -451,12 +614,15 @@ export default function App() {
               activeCategory={activeCategory}
               onSelectCategory={handleSelectCategory}
               areaId={areaId}
-              onChangeArea={handleManualAreaChange}
+              cityQuery={cityQuery}
+              onChangeCityQuery={handleManualCityChange}
               sortBy={sortBy}
               onChangeSortBy={setSortBy}
               onDetectArea={() => detectAreaFromBrowser({ silentOnDeny: false })}
               detectingArea={detectingArea}
               areaStatusNote={areaStatusNote}
+              showLocationPrompt={showLocationPrompt}
+              onDismissLocationPrompt={dismissLocationPrompt}
               onWatchMovieClip={(ev) => setClipEvent(ev)}
               onOpenVenuePicker={(ev) => setPickerEvent(ev)}
               onOpenPartnerStudio={() => setAppMode('partner')}
@@ -488,6 +654,7 @@ export default function App() {
             venueChoice={activeSession.venue}
             showtime={activeSession.showtime}
             bookedSeatIds={bookedBySlot.get(activeSlotKey) ?? []}
+            myBookedSeatIds={activeMyBookedSeatIds}
             customerRawPhone={customerSession?.rawPhone ?? ''}
             onChangeShowtime={handleChangeShowtime}
             onBack={() => setActiveSession(null)}
@@ -504,7 +671,8 @@ export default function App() {
           <VenuePickerModal
             event={pickerEvent}
             areaId={areaId}
-            onChangeArea={handleManualAreaChange}
+            cityQuery={cityQuery}
+            onChangeCityQuery={handleManualCityChange}
             onDetectArea={() => detectAreaFromBrowser({ silentOnDeny: false })}
             detectingArea={detectingArea}
             sortBy={sortBy}
@@ -551,13 +719,16 @@ export default function App() {
           <CustomerAuthModal
             isOpen={customerAuthOpen}
             initialPhone={customerSession?.rawPhone ?? ''}
+            initialCity={customerSession?.city || cityQuery}
             onClose={() => setCustomerAuthOpen(false)}
             onAuthenticated={(sess) => {
               setCustomerSession(sess);
-              void hydrateCustomerBookings(sess.token);
-              if (!manualAreaPinned) {
+              if (sess.city.trim()) {
+                handleManualCityChange(sess.city.trim());
+              } else if (!manualAreaPinned) {
                 detectAreaFromBrowser({ silentOnDeny: true });
               }
+              void hydrateCustomerBookings(sess.token);
             }}
           />
         </Suspense>

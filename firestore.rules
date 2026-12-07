@@ -68,24 +68,25 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'listingId', 'mode', 'existingEventId', 'category', 'title', 'subtitle', 'venueId', 'venueName',
-          'areaId', 'areaTag', 'distanceKm', 'hallOrGround', 'features', 'vibe',
+          'areaId', 'areaTag', 'distanceKm', 'hallOrGround', 'features', 'vibe', 'venueStyle',
           'showtimes', 'seatCount', 'priceFront', 'priceMid', 'priceVip', 'status',
           'ownerId', 'ownerName', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.listingId)
         && data.mode in ['new_event', 'add_venue']
         && (!('existingEventId' in data) || (data.existingEventId is string && data.existingEventId.size() <= 80))
-        && data.category in ['Movies', 'Football', 'Basketball', 'Shows']
+        && data.category in ['Movies', 'Football', 'Cricket', 'Basketball', 'Shows']
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 80
         && data.subtitle is string && data.subtitle.size() <= 160
         && isValidId(data.venueId)
         && data.venueName is string && data.venueName.size() >= 2 && data.venueName.size() <= 80
-        && data.areaId in ['mumbai-bandra', 'mumbai-andheri', 'bengaluru-indiranagar', 'delhi-saket']
+        && data.areaId in ['mumbai-bandra', 'mumbai-andheri', 'pune-deccan', 'bengaluru-indiranagar', 'delhi-saket']
         && data.areaTag is string && data.areaTag.size() >= 2 && data.areaTag.size() <= 60
         && data.distanceKm is number && data.distanceKm >= 0.1 && data.distanceKm <= 60
         && data.hallOrGround is string && data.hallOrGround.size() >= 2 && data.hallOrGround.size() <= 60
         && data.features is string && data.features.size() >= 2 && data.features.size() <= 140
         && data.vibe in ['crimson', 'cobalt', 'emerald']
+        && (!('venueStyle' in data) || data.venueStyle in ['imax_classic', 'epiq_slope', 'luxury_dome', 'bowl_night', 'box_stadium', 'cricket_day', 'hoops_dome', 'concert_bowl'])
         && data.showtimes is list && data.showtimes.size() >= 1 && data.showtimes.size() <= 6
         && data.showtimes[0] is string && data.showtimes[0].size() >= 3 && data.showtimes[0].size() <= 24
         && (!('seatCount' in data) || (data.seatCount is number && data.seatCount >= 40 && data.seatCount <= 400))
@@ -119,14 +120,14 @@ service cloud.firestore {
         && data.venueId is string && data.venueId.size() >= 1 && data.venueId.size() <= 80
         && data.venueName is string && data.venueName.size() >= 1 && data.venueName.size() <= 100
         && data.venueAreaTag is string && data.venueAreaTag.size() <= 80
-        && data.venueType in ['cinema', 'football', 'basketball', 'show']
+        && data.venueType in ['cinema', 'football', 'cricket', 'basketball', 'show']
         && data.showtime is string && data.showtime.size() >= 1 && data.showtime.size() <= 24
         && data.seatIds is list && data.seatIds.size() >= 1 && data.seatIds.size() <= 10
         && data.seatIds[0] is string && data.seatIds[0].size() >= 2 && data.seatIds[0].size() <= 20
         && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 500000
         && data.bookingFee is number && data.bookingFee >= 0 && data.bookingFee <= 100000
         && data.total is number && data.total >= 0 && data.total <= 600000
-        && data.paymentMethod in ['upi', 'card', 'netbanking', 'razorpay']
+        && data.paymentMethod in ['upi', 'card', 'netbanking', 'wallet', 'emi', 'paylater', 'razorpay']
         && data.passLabel is string && data.passLabel.size() >= 1 && data.passLabel.size() <= 40
         && data.passSignature is string && data.passSignature.size() >= 4 && data.passSignature.size() <= 24
         && (!('eventDateLabel' in data) || (data.eventDateLabel is string && data.eventDateLabel.size() <= 80))

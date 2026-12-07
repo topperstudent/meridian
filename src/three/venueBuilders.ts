@@ -4,6 +4,7 @@ import type { SeatData } from '../utils/bookingLogic';
 import { createStandardSeatGeometry } from './seatGeometries';
 import { buildCinemaScene } from './builders/cinemaBuilder';
 import { buildBasketballScene } from './builders/basketballBuilder';
+import { buildCricketScene } from './builders/cricketBuilder';
 import { buildFootballScene } from './builders/footballBuilder';
 import { buildShowArenaScene } from './builders/showArenaBuilder';
 
@@ -50,7 +51,12 @@ function disposeSceneResources(
   const textureProps = ['map', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'alphaMap'] as const;
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
-    if (mesh.geometry && typeof mesh.geometry.dispose === 'function' && !disposedGeos.has(mesh.geometry)) {
+    if (
+      mesh.geometry &&
+      typeof mesh.geometry.dispose === 'function' &&
+      !mesh.geometry.userData?.__sharedSeatGeo &&
+      !disposedGeos.has(mesh.geometry)
+    ) {
       disposedGeos.add(mesh.geometry);
       mesh.geometry.dispose();
     }
@@ -88,7 +94,6 @@ export function buildVenueScene(
   const root = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
   const standardSeatGeo = createStandardSeatGeometry();
-  disposables.push(standardSeatGeo);
 
   let built: BuiltVenueScene;
   if (event.venueType === 'cinema') {
@@ -105,6 +110,17 @@ export function buildVenueScene(
     );
   } else if (event.venueType === 'football') {
     built = buildFootballScene(
+      root,
+      disposables,
+      standardSeatGeo,
+      event,
+      seats,
+      isSoftwareGl,
+      maxAnisotropy,
+      venueChoice
+    );
+  } else if (event.venueType === 'cricket') {
+    built = buildCricketScene(
       root,
       disposables,
       standardSeatGeo,

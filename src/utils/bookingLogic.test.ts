@@ -4,18 +4,20 @@ import { EVENTS } from '../data/events';
 import {
   calculatePricing,
   detectNearestAreaFromCoords,
+  eventMatchesCityQuery,
   findBestAvailableSeat,
   formatINR,
   generateBookingId,
   generateVenueSeats,
   getEventLowestPrice,
   getNearbyVenuesForEvent,
+  resolveAreaFromCityInput,
   sortEventsByArea,
   validateCustomerDetails,
 } from './bookingLogic';
 import { localConfirmDirectBooking } from './localFallback';
 
-test('generateVenueSeats generates >= 150 seats with ~20% booked across all 3 venue types', () => {
+test('generateVenueSeats generates >= 150 seats with ~20% booked across all 5 venue types', () => {
   const cinemaSeats = generateVenueSeats('cinema', 'eetha-19:45');
   assert.equal(cinemaSeats.length, 158);
   const cinemaBooked = cinemaSeats.filter((s) => s.status === 'booked').length;
@@ -25,6 +27,11 @@ test('generateVenueSeats generates >= 150 seats with ~20% booked across all 3 ve
   assert.equal(footballSeats.length, 232);
   const footballBooked = footballSeats.filter((s) => s.status === 'booked').length;
   assert.equal(footballBooked, Math.round(232 * 0.2));
+
+  const cricketSeats = generateVenueSeats('cricket', 'ind-aus-t20-19:30');
+  assert.equal(cricketSeats.length, 240);
+  const cricketBooked = cricketSeats.filter((s) => s.status === 'booked').length;
+  assert.equal(cricketBooked, Math.round(240 * 0.2));
 
   const showSeats = generateVenueSeats('show', 'meridian-20:00');
   assert.equal(showSeats.length, 258);
@@ -76,6 +83,9 @@ test('getNearbyVenuesForEvent sorts theaters and match grounds by selected area 
 
   const andheriNearby = getNearbyVenuesForEvent(eetha, 'mumbai-andheri');
   assert.equal(andheriNearby[0].id, 'cinepolis-andheri');
+
+  const puneNearby = getNearbyVenuesForEvent(eetha, 'pune-deccan', 'Pune');
+  assert.ok(puneNearby[0].areaTag.toLowerCase().includes('pune'));
 
   const derby = EVENTS.find((e) => e.id === 'isl-bengaluru-kerala')!;
   const blrNearby = getNearbyVenuesForEvent(derby, 'bengaluru-indiranagar');
@@ -141,11 +151,16 @@ test('localConfirmDirectBooking always marks offline fallback tickets as unverif
   assert.match(booking.passSignature ?? '', /^DEMO-/);
 });
 
-test('detectNearestAreaFromCoords matches Bandra, Andheri, Bengaluru, and Delhi coordinates', () => {
+test('detectNearestAreaFromCoords and resolveAreaFromCityInput support Pune, Mumbai, Bengaluru, and Delhi', () => {
   assert.equal(detectNearestAreaFromCoords(19.06, 72.835).area.id, 'mumbai-bandra');
   assert.equal(detectNearestAreaFromCoords(19.138, 72.828).area.id, 'mumbai-andheri');
+  assert.equal(detectNearestAreaFromCoords(18.53, 73.85).area.id, 'pune-deccan');
   assert.equal(detectNearestAreaFromCoords(12.976, 77.64).area.id, 'bengaluru-indiranagar');
   assert.equal(detectNearestAreaFromCoords(28.53, 77.22).area.id, 'delhi-saket');
+
+  assert.equal(resolveAreaFromCityInput('Pune').id, 'pune-deccan');
+  const puneMatches = EVENTS.filter((ev) => eventMatchesCityQuery(ev, 'Pune'));
+  assert.ok(puneMatches.length >= 2);
 });
 
 test('sortEventsByArea sorts by lowest ticket price when sortBy=cheapest', () => {

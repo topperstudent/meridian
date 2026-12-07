@@ -55,10 +55,15 @@ export function syncTooltipContent(refs: TooltipRefs, seat: SeatData): void {
   if (refs.status) {
     if (seat.status === 'selected') {
       refs.status.textContent = 'Selected';
-      refs.status.className = 'text-amber-600 font-bold';
+      refs.status.className = 'text-emerald-600 font-bold';
     } else if (seat.status === 'booked') {
-      refs.status.textContent = 'Booked';
-      refs.status.className = 'text-rose-600 font-bold';
+      if (seat.bookedByMe) {
+        refs.status.textContent = 'Your Seat · Booked';
+        refs.status.className = 'text-orange-600 font-bold';
+      } else {
+        refs.status.textContent = 'Booked';
+        refs.status.className = 'text-rose-600 font-bold';
+      }
     } else {
       refs.status.textContent = 'Available';
       refs.status.className = 'text-sky-600 font-semibold';

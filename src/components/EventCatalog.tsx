@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
-import { LocateFixed, Navigation, Search, Trophy, X } from 'lucide-react';
-import { AREA_OPTIONS, type EventItem } from '../data/events';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { LocateFixed, MapPin, Search, Trophy, X } from 'lucide-react';
+import type { EventItem } from '../data/events';
 import {
+  CITY_SUGGESTIONS,
+  eventMatchesCityQuery,
   getAreaOption,
   getNearbyVenuesForEvent,
   sortEventsByArea,
@@ -10,7 +12,7 @@ import EventCard from './catalog/EventCard';
 import FeaturedHeroBanner from './catalog/FeaturedHeroBanner';
 import type { CategoryFilter } from './TopNav';
 
-type SportSubFilter = 'All' | 'Football' | 'Basketball';
+type SportSubFilter = 'All' | 'Football' | 'Cricket' | 'Basketball';
 
 interface EventCatalogProps {
   events: EventItem[];
@@ -18,12 +20,15 @@ interface EventCatalogProps {
   activeCategory: CategoryFilter;
   onSelectCategory: (cat: CategoryFilter) => void;
   areaId: string;
-  onChangeArea: (areaId: string) => void;
+  cityQuery: string;
+  onChangeCityQuery: (city: string) => void;
   sortBy: 'nearest' | 'cheapest';
   onChangeSortBy: (sort: 'nearest' | 'cheapest') => void;
   onDetectArea: () => void;
   detectingArea?: boolean;
   areaStatusNote?: string | null;
+  showLocationPrompt?: boolean;
+  onDismissLocationPrompt?: () => void;
   onWatchMovieClip: (event: EventItem) => void;
   onOpenVenuePicker: (event: EventItem) => void;
   onOpenPartnerStudio: () => void;
@@ -46,42 +51,60 @@ export default function EventCatalog({
   activeCategory,
   onSelectCategory,
   areaId,
-  onChangeArea,
+  cityQuery,
+  onChangeCityQuery,
   sortBy,
   onChangeSortBy,
   onDetectArea,
   detectingArea = false,
   areaStatusNote = null,
+  showLocationPrompt = false,
+  onDismissLocationPrompt,
   onWatchMovieClip,
   onOpenVenuePicker,
   onOpenPartnerStudio,
 }: EventCatalogProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [locationDraft, setLocationDraft] = useState(cityQuery);
   const [sportSubFilter, setSportSubFilter] = useState<SportSubFilter>('All');
+
+  useEffect(() => {
+    setLocationDraft(cityQuery);
+  }, [cityQuery]);
+
   const areaOption = useMemo(() => getAreaOption(areaId), [areaId]);
+  const cleanCity = cityQuery.trim();
+
+  const cityFilteredEvents = useMemo(() => {
+    if (!cleanCity) return events;
+    return events.filter((ev) => eventMatchesCityQuery(ev, cleanCity));
+  }, [events, cleanCity]);
 
   const orderedEvents = useMemo(
-    () => sortEventsByArea(events, areaId, sortBy),
-    [events, areaId, sortBy]
+    () => sortEventsByArea(cityFilteredEvents, areaId, sortBy, cleanCity),
+    [cityFilteredEvents, areaId, sortBy, cleanCity]
   );
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
-  const featuredEvent = events.find((e) => e.featured) ?? orderedEvents[0];
+  const featuredEvent = orderedEvents.find((e) => e.featured) ?? orderedEvents[0];
   const featuredNearest = featuredEvent
-    ? getNearbyVenuesForEvent(featuredEvent, areaId)[0]
+    ? getNearbyVenuesForEvent(featuredEvent, areaId, cleanCity)[0]
     : undefined;
 
   const showFeaturedHero =
     activeCategory === 'All' &&
     sortBy === 'nearest' &&
     normalizedSearch.length === 0 &&
+    !cleanCity &&
     Boolean(featuredEvent);
 
   const gridEvents = useMemo(() => {
     const matchesSearch = (ev: EventItem): boolean => {
       if (!normalizedSearch) return true;
       const sportText =
-        ev.category === 'Football' || ev.category === 'Basketball' ? 'sports' : '';
+        ev.category === 'Football' || ev.category === 'Cricket' || ev.category === 'Basketball'
+          ? 'sports'
+          : '';
       if (
         ev.title.toLowerCase().includes(normalizedSearch) ||
         ev.subtitle.toLowerCase().includes(normalizedSearch) ||
@@ -107,7 +130,9 @@ export default function EventCatalog({
           : orderedEvents
         : activeCategory === 'Sports'
         ? orderedEvents.filter((e) => {
-            if (e.category !== 'Football' && e.category !== 'Basketball') return false;
+            if (e.category !== 'Football' && e.category !== 'Cricket' && e.category !== 'Basketball') {
+              return false;
+            }
             return sportSubFilter === 'All' ? true : e.category === sportSubFilter;
           })
         : orderedEvents.filter((e) => e.category === activeCategory);
@@ -120,6 +145,14 @@ export default function EventCatalog({
     showFeaturedHero,
     sportSubFilter,
   ]);
+
+  const handleApplyLocation = (e: FormEvent) => {
+    e.preventDefault();
+    onChangeCityQuery(locationDraft.trim());
+    onDismissLocationPrompt?.();
+  };
+
+  const displayLocationLabel = cleanCity || areaOption.shortLabel;
 
   const gridColsClass =
     gridEvents.length === 1
@@ -140,6 +173,81 @@ export default function EventCatalog({
         tabIndex={-1}
         className="relative mx-auto max-w-7xl px-3 pb-20 pt-4 focus:outline-none sm:px-6 sm:pt-7 lg:px-8"
       >
+        {showLocationPrompt && (
+          <section
+            data-testid="first-visit-location-prompt"
+            aria-label="Enter your booking city or location"
+            className="mb-4 rounded-2xl border border-rose-200/80 bg-white px-4 py-3.5 shadow-sm sm:px-5"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+                  <MapPin className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <div>
+                  <h2 className="font-display text-sm font-bold text-slate-950 sm:text-base">
+                    Enter your city or location
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    Type a city like Pune, Mumbai, Bengaluru, or Delhi NCR to view matching theaters, cricket &amp; football grounds.
+                  </p>
+                </div>
+              </div>
+              {onDismissLocationPrompt && (
+                <button
+                  type="button"
+                  data-testid="dismiss-location-prompt-btn"
+                  onClick={onDismissLocationPrompt}
+                  aria-label="Dismiss location prompt"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            <form onSubmit={handleApplyLocation} className="mt-3 flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 min-w-[200px] max-w-sm">
+                <MapPin
+                  className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-rose-600"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  list="meridian-city-suggestions"
+                  aria-label="Enter your city"
+                  placeholder="Type city (e.g. Pune, Mumbai, Bengaluru)..."
+                  value={locationDraft}
+                  onChange={(e) => {
+                    setLocationDraft(e.target.value);
+                    onChangeCityQuery(e.target.value);
+                  }}
+                  className="min-h-[40px] w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-base text-slate-950 placeholder:text-slate-400 focus:border-slate-950 focus:outline-none sm:text-xs"
+                />
+              </div>
+              <button
+                type="submit"
+                className="min-h-[40px] rounded-xl bg-slate-950 px-4 py-1.5 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
+              >
+                Search City
+              </button>
+              <button
+                type="button"
+                data-testid="prompt-use-location-btn"
+                onClick={() => {
+                  onDetectArea();
+                  onDismissLocationPrompt?.();
+                }}
+                disabled={detectingArea}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-1.5 text-xs font-bold text-rose-800 hover:bg-rose-100 disabled:opacity-60 cursor-pointer"
+              >
+                <LocateFixed className={`h-3.5 w-3.5 ${detectingArea ? 'animate-spin' : ''}`} aria-hidden="true" />
+                <span>{detectingArea ? 'Detecting...' : 'Use GPS'}</span>
+              </button>
+            </form>
+          </section>
+        )}
+
         <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-2 overflow-x-auto pb-1 md:hidden">
             {MOBILE_FILTERS.map((f) => {
@@ -170,44 +278,61 @@ export default function EventCatalog({
           </div>
 
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:flex-wrap">
-            <div className="flex items-center gap-2 overflow-x-auto rounded-2xl border border-slate-200/90 bg-white px-3 py-2 shadow-xs sm:px-4">
-              <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-slate-700">
-                <Navigation className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
-                <span>Area:</span>
-              </span>
+            <form
+              onSubmit={handleApplyLocation}
+              className="flex items-center gap-1.5 rounded-2xl border border-slate-200/90 bg-white px-2.5 py-1.5 shadow-xs sm:px-3"
+            >
+              <MapPin className="h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
+              <input
+                type="text"
+                data-testid="location-search-input"
+                list="meridian-city-suggestions"
+                aria-label="Enter city or area"
+                placeholder="Enter city (e.g. Pune, Mumbai)..."
+                value={locationDraft}
+                onChange={(e) => {
+                  setLocationDraft(e.target.value);
+                  onChangeCityQuery(e.target.value);
+                }}
+                className="min-h-[36px] w-44 bg-transparent text-base font-medium text-slate-950 placeholder:text-slate-400 focus:outline-none sm:w-52 sm:text-xs"
+              />
+              {locationDraft.trim().length > 0 && (
+                <button
+                  type="button"
+                  aria-label="Clear location"
+                  onClick={() => {
+                    setLocationDraft('');
+                    onChangeCityQuery('');
+                  }}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="submit"
+                className="min-h-[34px] shrink-0 rounded-xl bg-slate-950 px-3 py-1 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
+              >
+                Go
+              </button>
               <button
                 type="button"
                 data-testid="detect-area-btn"
                 onClick={onDetectArea}
                 disabled={detectingArea}
-                title="Detect nearest neighborhood using browser location"
-                className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-800 whitespace-nowrap hover:bg-rose-100 disabled:opacity-60 cursor-pointer"
+                title="Detect current city via GPS"
+                aria-label="Detect current location"
+                className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-60 cursor-pointer"
               >
                 <LocateFixed className={`h-3.5 w-3.5 ${detectingArea ? 'animate-spin' : ''}`} aria-hidden="true" />
-                <span>{detectingArea ? 'Locating...' : 'Detect'}</span>
+                <span className="hidden sm:inline">{detectingArea ? 'Locating...' : 'GPS'}</span>
               </button>
-              <div className="flex items-center gap-1.5">
-                {AREA_OPTIONS.map((area) => {
-                  const active = area.id === areaId;
-                  return (
-                    <button
-                      key={area.id}
-                      type="button"
-                      data-testid={`area-btn-${area.id}`}
-                      onClick={() => onChangeArea(area.id)}
-                      aria-pressed={active}
-                      className={`min-h-[40px] shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-slate-950 text-white shadow-xs'
-                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-950'
-                      }`}
-                    >
-                      {area.shortLabel}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+              <datalist id="meridian-city-suggestions">
+                {CITY_SUGGESTIONS.map((cityName) => (
+                  <option key={cityName} value={cityName} />
+                ))}
+              </datalist>
+            </form>
 
             {areaStatusNote && (
               <span
@@ -291,6 +416,7 @@ export default function EventCatalog({
               [
                 { id: 'All', label: 'All Sports', activeClass: 'bg-slate-950 text-white' },
                 { id: 'Football', label: 'Football (Pitch)', activeClass: 'bg-emerald-600 text-white' },
+                { id: 'Cricket', label: 'Cricket (Oval)', activeClass: 'bg-sky-600 text-white' },
                 { id: 'Basketball', label: 'Basketball (Court)', activeClass: 'bg-orange-600 text-white' },
               ] as const
             ).map((sub) => {
@@ -335,13 +461,15 @@ export default function EventCatalog({
                 {normalizedSearch
                   ? `Search Results for "${searchQuery.trim()}"`
                   : activeCategory === 'All'
-                  ? `Showing Near ${areaOption.shortLabel}`
+                  ? cleanCity
+                    ? `Available in ${cleanCity}`
+                    : `Showing Near ${displayLocationLabel}`
                   : activeCategory === 'Sports' && sportSubFilter !== 'All'
-                  ? `${sportSubFilter} Near ${areaOption.shortLabel}`
-                  : `${activeCategory} Near ${areaOption.shortLabel}`}
+                  ? `${sportSubFilter} in ${displayLocationLabel}`
+                  : `${activeCategory} in ${displayLocationLabel}`}
               </h2>
               <p className="mt-1 text-sm text-slate-600">
-                1. Pick a venue &amp; showtime · 2. Choose seats in 3D or 2D · 3. Pay in Test Mode for an instant QR pass.
+                1. Enter city &amp; pick venue · 2. Choose seats in 3D or 2D · 3. Pay in Test Mode for instant QR pass.
               </p>
             </div>
             <span
@@ -374,20 +502,22 @@ export default function EventCatalog({
               className="rounded-2xl border border-slate-200 bg-white px-6 py-12 text-center shadow-xs"
             >
               <p className="font-display text-lg font-bold text-slate-900">
-                No matching events or venues found
+                No matching events found{cleanCity ? ` in "${cleanCity}"` : ''}
               </p>
               <p className="mt-1 text-sm text-slate-600">
-                Try another keyword or clear your active category &amp; search filters.
+                Try another city (Pune, Mumbai, Bengaluru, Delhi NCR) or reset active filters.
               </p>
               <button
                 type="button"
                 onClick={() => {
                   setSearchQuery('');
+                  setLocationDraft('');
+                  onChangeCityQuery('');
                   onSelectCategory('All');
                 }}
                 className="mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-slate-950 px-5 py-2.5 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
               >
-                Reset Filters
+                Show All Cities &amp; Events
               </button>
             </div>
           ) : (
@@ -396,7 +526,7 @@ export default function EventCatalog({
                 <EventCard
                   key={event.id}
                   event={event}
-                  nearest={getNearbyVenuesForEvent(event, areaId)[0]}
+                  nearest={getNearbyVenuesForEvent(event, areaId, cleanCity)[0]}
                   onWatchMovieClip={onWatchMovieClip}
                   onOpenVenuePicker={onOpenVenuePicker}
                 />

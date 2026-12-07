@@ -252,6 +252,9 @@ export function registerBookingRoutes(params: {
         body.paymentMethod === 'upi' ||
         body.paymentMethod === 'card' ||
         body.paymentMethod === 'netbanking' ||
+        body.paymentMethod === 'wallet' ||
+        body.paymentMethod === 'emi' ||
+        body.paymentMethod === 'paylater' ||
         body.paymentMethod === 'razorpay'
           ? body.paymentMethod
           : undefined,

@@ -5,6 +5,7 @@ import {
   type EventItem,
   type TierPrices,
   type VenueLocationOption,
+  type VenueStyleKey,
   type VenueType,
   type VenueVibeKey,
 } from '../data/events';
@@ -14,6 +15,7 @@ import {
   generateBookingId,
   generateVenueSeats,
   type ConfirmedBooking,
+  type PaymentMethodType,
   type SeatData,
 } from './bookingLogic';
 
@@ -219,6 +221,7 @@ export function localCreateListing(
     hallOrGround: string;
     features: string;
     vibe: VenueVibeKey;
+    venueStyle?: VenueStyleKey;
     showtimes: string[];
     seatCount?: number;
     tierPrices: TierPrices;
@@ -246,6 +249,7 @@ export function localCreateListing(
     hallOrGround: input.hallOrGround.trim(),
     features: input.features.trim() || '3D Interactive Sightlines · Verified Seating',
     vibe: input.vibe,
+    ...(input.venueStyle ? { venueStyle: input.venueStyle } : {}),
     distanceKmByArea,
     showtimes: input.showtimes.length > 0 ? input.showtimes : ['19:30'],
     ...(cleanSeatCount !== undefined ? { seatCount: cleanSeatCount } : {}),
@@ -262,6 +266,8 @@ export function localCreateListing(
       ? 'cinema'
       : category === 'Football'
       ? 'football'
+      : category === 'Cricket'
+      ? 'cricket'
       : category === 'Basketball'
       ? 'basketball'
       : 'show';
@@ -293,17 +299,21 @@ export function localCreateListing(
         ? '/src/assets/images/hero_eetha_cinema_1796533406131.webp'
         : category === 'Football'
         ? '/src/assets/images/football_stadium_night_1796533408139.webp'
+        : category === 'Cricket'
+        ? '/src/assets/images/concert_arena_show_1796533408837.webp'
         : category === 'Basketball'
         ? '/src/assets/images/basketball_arena_night_1796548121549.jpg'
         : '/src/assets/images/concert_arena_show_1796533408837.webp';
 
     const parts = eventTitle.split(/\s+vs\s+/i);
     const matchMeta =
-      venueType === 'football' || venueType === 'basketball'
+      venueType === 'football' || venueType === 'basketball' || venueType === 'cricket'
         ? {
             competition:
               venueType === 'basketball'
                 ? 'PRO HARDWOOD SERIES · LIVE FIXTURE'
+                : venueType === 'cricket'
+                ? 'CRICKET STADIUM SERIES · LIVE FIXTURE'
                 : 'MATCHDAY · FLOODLIGHT FIXTURE',
             homeTeam: (parts[0] || 'Home Squad').trim().slice(0, 28),
             awayTeam: (parts[1] || 'Visitors').trim().slice(0, 28),
@@ -312,7 +322,8 @@ export function localCreateListing(
             awayShort:
               (parts[1] || 'AWAY').replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'AWAY',
             homeColor: '#0284c7',
-            awayColor: venueType === 'basketball' ? '#ea580c' : '#e11d48',
+            awayColor:
+              venueType === 'basketball' ? '#ea580c' : venueType === 'cricket' ? '#eab308' : '#e11d48',
           }
         : undefined;
 
@@ -367,7 +378,7 @@ export function localConfirmDirectBooking(params: {
   venueChoice: VenueLocationOption;
   showtime: string;
   selectedSeats: SeatData[];
-  paymentMethod: 'upi' | 'card' | 'netbanking' | 'razorpay';
+  paymentMethod: PaymentMethodType;
   phone: string;
   customerName?: string;
   customerEmail?: string;

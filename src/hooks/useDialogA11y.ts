@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -17,7 +17,9 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
 
 /**
  * Traps keyboard Tab navigation inside an open modal dialog, focuses the first
- * interactive control on open, handles Escape, and restores prior focus on close.
+ * interactive control once on open, handles Escape, and restores prior focus on close.
+ * Uses refs for callbacks so typing inside form inputs never re-runs the effect or
+ * dismisses mobile virtual keyboards.
  */
 export function useDialogA11y(params: {
   isOpen: boolean;
@@ -26,6 +28,13 @@ export function useDialogA11y(params: {
   closeOnEscape?: boolean;
 }): void {
   const { isOpen, dialogRef, onClose, closeOnEscape = true } = params;
+  const onCloseRef = useRef(onClose);
+  const closeOnEscapeRef = useRef(closeOnEscape);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    closeOnEscapeRef.current = closeOnEscape;
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -36,20 +45,28 @@ export function useDialogA11y(params: {
     const focusInitial = window.requestAnimationFrame(() => {
       const container = dialogRef.current;
       if (!container) return;
-      if (!container.contains(document.activeElement)) {
+      const active = document.activeElement;
+      if (!active || !container.contains(active) || active === document.body) {
+        const firstInput = container.querySelector<HTMLElement>(
+          'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled])'
+        );
+        if (firstInput) {
+          firstInput.focus({ preventScroll: true });
+          return;
+        }
         const focusables = getFocusableElements(container);
         if (focusables.length > 0) {
-          focusables[0].focus();
+          focusables[0].focus({ preventScroll: true });
         } else {
-          container.focus();
+          container.focus({ preventScroll: true });
         }
       }
     });
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && closeOnEscape && onClose) {
+      if (e.key === 'Escape' && closeOnEscapeRef.current && onCloseRef.current) {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -87,5 +104,5 @@ export function useDialogA11y(params: {
         previousFocus.focus();
       }
     };
-  }, [isOpen, dialogRef, onClose, closeOnEscape]);
+  }, [isOpen, dialogRef]);
 }

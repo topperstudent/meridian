@@ -70,6 +70,8 @@ export function SeatListItems({
 interface BookingSidebarProps {
   venueChoice: VenueLocationOption;
   eventDateLabel?: string;
+  showtime: string;
+  onChangeShowtime: (showtime: string) => void;
   venueNoun: string;
   tiers: TierSummary[];
   selectedSeats: SeatData[];
@@ -85,6 +87,8 @@ interface BookingSidebarProps {
 export default function BookingSidebar({
   venueChoice,
   eventDateLabel,
+  showtime,
+  onChangeShowtime,
   venueNoun,
   tiers,
   selectedSeats,
@@ -103,29 +107,56 @@ export default function BookingSidebar({
     >
       <div className="shrink-0 bg-[#0e1526] px-5 py-4 text-white">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-lg font-bold text-white">Seat Selection</h2>
+          <h2 className="font-display text-lg font-bold text-white">Your Tickets</h2>
           <span className="font-mono text-xs text-amber-300 tabular-nums">
-            {selectedSeats.length} selected
+            {selectedSeats.length} {selectedSeats.length === 1 ? 'seat' : 'seats'}
           </span>
         </div>
         <p className="mt-0.5 text-xs text-slate-200 truncate">
           {venueChoice.name} · {venueChoice.areaTag}
           {eventDateLabel ? ` · ${eventDateLabel}` : ''}
         </p>
+
+        {venueChoice.showtimes.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5" role="group" aria-label="Showtimes">
+            {venueChoice.showtimes.map((st) => {
+              const isCurrent = st === showtime;
+              return (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => onChangeShowtime(st)}
+                  aria-pressed={isCurrent}
+                  className={`rounded-lg px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors cursor-pointer ${
+                    isCurrent
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'bg-white/10 text-slate-200 hover:bg-white/20'
+                  }`}
+                >
+                  {st}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <div className="shrink-0 border-b border-slate-200 bg-slate-50 px-5 py-3.5">
-        <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-700">
+        <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 text-xs font-medium text-slate-700 sm:flex sm:items-center sm:justify-between">
           <span className="inline-flex items-center gap-1.5">
             <span aria-hidden="true" className="h-3 w-3 rounded-[3px] bg-[#0ea5e9]" />
             Available
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-3 w-3 rounded-[3px] bg-[#f59e0b]" />
+            <span aria-hidden="true" className="h-3 w-3 rounded-[3px] bg-[#10b981]" />
             Selected
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-3 w-3 rounded-[3px] bg-[#6b1d2f]" />
+            <span aria-hidden="true" className="h-3 w-3 rounded-[3px] bg-[#f97316]" />
+            Yours
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-3 w-3 rounded-[3px] bg-[#dc2626]" />
             Booked
           </span>
         </div>

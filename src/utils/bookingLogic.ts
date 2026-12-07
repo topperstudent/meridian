@@ -16,6 +16,7 @@ export interface SeatData {
   row: string;
   price: number;
   status: SeatStatus;
+  bookedByMe?: boolean;
   x: number;
   y: number;
   z: number;
@@ -38,6 +39,15 @@ export interface PricingResult {
 
 export type BookingPaymentStatus = 'paid_test' | 'demo' | 'cancelled' | 'redeemed';
 
+export type PaymentMethodType =
+  | 'upi'
+  | 'card'
+  | 'netbanking'
+  | 'wallet'
+  | 'emi'
+  | 'paylater'
+  | 'razorpay';
+
 export interface ConfirmedBooking {
   bookingId: string;
   eventId: string;
@@ -55,7 +65,7 @@ export interface ConfirmedBooking {
   verifiedPhoneMasked?: string;
   passSignature?: string;
   qrVerificationToken?: string;
-  paymentMethod?: 'upi' | 'card' | 'netbanking' | 'razorpay';
+  paymentMethod?: PaymentMethodType;
   paymentStatus?: BookingPaymentStatus;
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
@@ -75,6 +85,51 @@ export interface CustomerValidationErrors {
   fullName?: string;
   mobile?: string;
   email?: string;
+}
+
+export const CITY_SUGGESTIONS = [
+  'Pune',
+  'Mumbai',
+  'Andheri, Mumbai',
+  'Bandra, Mumbai',
+  'Bengaluru',
+  'Delhi NCR',
+];
+
+export function resolveAreaFromCityInput(rawCity: string): AreaOption {
+  const q = rawCity.trim().toLowerCase();
+  if (!q) return AREA_OPTIONS[0];
+  if (q.includes('pune') || q.includes('deccan') || q.includes('hinjewadi') || q.includes('balewadi') || q.includes('shivajinagar')) {
+    return AREA_OPTIONS.find((a) => a.id === 'pune-deccan') ?? AREA_OPTIONS[0];
+  }
+  if (q.includes('andheri') || q.includes('juhu') || q.includes('versova')) {
+    return AREA_OPTIONS.find((a) => a.id === 'mumbai-andheri') ?? AREA_OPTIONS[0];
+  }
+  if (q.includes('bengaluru') || q.includes('bangalore') || q.includes('indiranagar') || q.includes('koramangala')) {
+    return AREA_OPTIONS.find((a) => a.id === 'bengaluru-indiranagar') ?? AREA_OPTIONS[0];
+  }
+  if (q.includes('delhi') || q.includes('ncr') || q.includes('saket') || q.includes('noida') || q.includes('gurgaon')) {
+    return AREA_OPTIONS.find((a) => a.id === 'delhi-saket') ?? AREA_OPTIONS[0];
+  }
+  return AREA_OPTIONS[0];
+}
+
+export function venueMatchesCityQuery(venue: VenueLocationOption, cityQuery: string): boolean {
+  const tokens = cityQuery
+    .trim()
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .filter((t) => t.length >= 2 && t !== 'ncr');
+  if (tokens.length === 0) return true;
+  const hay = `${venue.name} ${venue.areaTag}`.toLowerCase();
+  return tokens.some((tok) => hay.includes(tok));
+}
+
+export function eventMatchesCityQuery(event: EventItem, cityQuery: string): boolean {
+  const clean = cityQuery.trim();
+  if (!clean) return true;
+  if (event.city.toLowerCase().includes(clean.toLowerCase())) return true;
+  return event.venues.some((v) => venueMatchesCityQuery(v, clean));
 }
 
 export function validateCustomerName(raw: unknown): {
@@ -239,24 +294,34 @@ export function getEventLowestPrice(event: EventItem): number {
 
 export function getNearbyVenuesForEvent(
   event: EventItem,
-  areaId: string
+  areaId: string,
+  cityQuery?: string
 ): NearbyVenueItem[] {
+  const cleanQuery = (cityQuery || '').trim();
   return [...event.venues]
     .map((v) => ({
       ...v,
       distanceKm: readAreaDistance(v.distanceKmByArea, areaId),
     }))
-    .sort((a, b) => a.distanceKm - b.distanceKm);
+    .sort((a, b) => {
+      if (cleanQuery) {
+        const aMatch = venueMatchesCityQuery(a, cleanQuery) ? 0 : 1;
+        const bMatch = venueMatchesCityQuery(b, cleanQuery) ? 0 : 1;
+        if (aMatch !== bMatch) return aMatch - bMatch;
+      }
+      return a.distanceKm - b.distanceKm;
+    });
 }
 
 export function sortEventsByArea(
   events: ReadonlyArray<EventItem>,
   areaId: string,
-  sortBy: 'nearest' | 'cheapest' = 'nearest'
+  sortBy: 'nearest' | 'cheapest' = 'nearest',
+  cityQuery?: string
 ): EventItem[] {
   return [...events].sort((a, b) => {
-    const minA = getNearbyVenuesForEvent(a, areaId)[0]?.distanceKm ?? 99;
-    const minB = getNearbyVenuesForEvent(b, areaId)[0]?.distanceKm ?? 99;
+    const minA = getNearbyVenuesForEvent(a, areaId, cityQuery)[0]?.distanceKm ?? 99;
+    const minB = getNearbyVenuesForEvent(b, areaId, cityQuery)[0]?.distanceKm ?? 99;
     if (sortBy === 'cheapest') {
       const priceDiff = getEventLowestPrice(a) - getEventLowestPrice(b);
       if (priceDiff !== 0) return priceDiff;
@@ -363,6 +428,13 @@ export function getVenueTiers(
       { key: 'upper', label: 'Upper Stand', shortLabel: 'Upper', price: customPrices?.front ?? 750 },
     ];
   }
+  if (venueType === 'cricket') {
+    return [
+      { key: 'vip', label: 'VIP Pavilion', shortLabel: 'Pavilion VIP', price: customPrices?.vip ?? 4200 },
+      { key: 'lower', label: 'Lower Oval Bowl', shortLabel: 'Lower Bowl', price: customPrices?.mid ?? 1800 },
+      { key: 'upper', label: 'Upper Deck', shortLabel: 'Upper', price: customPrices?.front ?? 900 },
+    ];
+  }
   if (venueType === 'basketball') {
     return [
       { key: 'vip', label: 'Courtside VIP', shortLabel: 'Courtside', price: customPrices?.vip ?? 3600 },
@@ -397,6 +469,14 @@ export function getVenueCameraLabels(venueType: VenueType): {
       front: 'Touchline View',
       sightline: 'View from Selected Seat',
       focusTarget: [0, 0.4, 0],
+    };
+  }
+  if (venueType === 'cricket') {
+    return {
+      overview: 'Oval Sky View',
+      front: '22-Yard Pitch View',
+      sightline: 'View from Selected Seat',
+      focusTarget: [0, 0.6, 0],
     };
   }
   if (venueType === 'basketball') {
@@ -592,6 +672,61 @@ function generateFootballSeats(
           });
         }
       }
+    }
+  }
+
+  return applyDeterministicBookings(
+    selectTargetSeatCount(seats, targetCount),
+    seedKey,
+    bookedIds,
+    0.2
+  );
+}
+
+function generateCricketSeats(
+  seedKey: string,
+  bookedIds: ReadonlySet<string>,
+  customPrices?: TierPrices,
+  targetCount?: number
+): SeatData[] {
+  const pitchFocus: [number, number, number] = [0, 0.9, 0];
+  const vipP = customPrices?.vip ?? 4200;
+  const lowerP = customPrices?.mid ?? 1800;
+  const upperP = customPrices?.front ?? 900;
+  const mult =
+    typeof targetCount === 'number' && targetCount > 240
+      ? Math.min(1.65, targetCount / 240)
+      : 1;
+  const scaleCnt = (n: number) => (mult === 1 ? n : Math.ceil(n * mult));
+
+  const rings = [
+    { prefix: 'PAV', row: 'A', radius: 22.8, y: 1.15, section: 'VIP Pavilion', tierKey: 'vip', price: vipP, count: scaleCnt(36) },
+    { prefix: 'LWR', row: 'B', radius: 25.0, y: 2.35, section: 'Lower Oval Bowl', tierKey: 'lower', price: lowerP, count: scaleCnt(44) },
+    { prefix: 'LWR', row: 'C', radius: 27.3, y: 3.55, section: 'Lower Oval Bowl', tierKey: 'lower', price: lowerP, count: scaleCnt(48) },
+    { prefix: 'UPR', row: 'D', radius: 30.8, y: 6.1, section: 'Upper Deck', tierKey: 'upper', price: upperP, count: scaleCnt(54) },
+    { prefix: 'UPR', row: 'E', radius: 33.4, y: 7.5, section: 'Upper Deck', tierKey: 'upper', price: upperP, count: scaleCnt(58) },
+  ];
+
+  const seats: SeatData[] = [];
+  for (const ring of rings) {
+    for (let i = 0; i < ring.count; i++) {
+      // Leave narrow sightscreen walkways at true North/South (+Z/-Z)
+      const angle = (i / ring.count) * Math.PI * 2 + 0.08;
+      const x = Math.sin(angle) * ring.radius;
+      const z = Math.cos(angle) * ring.radius;
+      seats.push({
+        id: `${ring.prefix}-${ring.row}${i + 1}`,
+        section: ring.section,
+        tierKey: ring.tierKey,
+        row: ring.row,
+        price: ring.price,
+        status: 'available',
+        x,
+        y: ring.y,
+        z,
+        baseY: ring.y,
+        lookAt: pitchFocus,
+      });
     }
   }
 
@@ -805,6 +940,9 @@ export function generateVenueSeats(
   }
   if (venueType === 'football') {
     return generateFootballSeats(seedKey, bookedIds, customPrices, seatCount);
+  }
+  if (venueType === 'cricket') {
+    return generateCricketSeats(seedKey, bookedIds, customPrices, seatCount);
   }
   if (venueType === 'basketball') {
     return generateBasketballSeats(seedKey, bookedIds, customPrices, seatCount);

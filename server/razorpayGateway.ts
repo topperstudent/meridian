@@ -1,5 +1,10 @@
 import crypto from 'node:crypto';
-import type { ConfirmedBooking, PricingResult, SeatData } from '../src/utils/bookingLogic.ts';
+import type {
+  ConfirmedBooking,
+  PaymentMethodType,
+  PricingResult,
+  SeatData,
+} from '../src/utils/bookingLogic.ts';
 import { safeEqualHex } from './otpAuth.ts';
 
 export type RazorpayOrderFetcher = (
@@ -109,7 +114,7 @@ export interface VerifyRazorpayPaymentPayload {
   razorpayPaymentId: string;
   razorpaySignature: string;
   clientAmountPaise?: number;
-  paymentMethod?: 'upi' | 'card' | 'netbanking' | 'razorpay';
+  paymentMethod?: PaymentMethodType;
 }
 
 export interface RazorpayWebhookResult {

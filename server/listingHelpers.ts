@@ -4,6 +4,7 @@ import {
   type EventCategory,
   type EventItem,
   type TierPrices,
+  type VenueStyleKey,
   type VenueType,
   type VenueVibeKey,
 } from '../src/data/events.ts';
@@ -34,6 +35,7 @@ export interface ManagedListingView {
   hallOrGround: string;
   features: string;
   vibe: VenueVibeKey;
+  venueStyle?: VenueStyleKey;
   showtimes: string[];
   seatCount?: number;
   tierPrices: TierPrices;
@@ -57,6 +59,7 @@ export interface CreateListingInput {
   hallOrGround: string;
   features: string;
   vibe: VenueVibeKey;
+  venueStyle?: VenueStyleKey;
   showtimes: string[];
   seatCount?: number;
   tierPrices: TierPrices;
@@ -68,6 +71,7 @@ export interface UpdateListingInput {
   hallOrGround?: string;
   features?: string;
   vibe?: VenueVibeKey;
+  venueStyle?: VenueStyleKey;
   showtimes?: string[];
   seatCount?: number;
   tierPrices?: TierPrices;
@@ -134,6 +138,7 @@ export function validateSafePosterUrl(raw: string): boolean {
 export function defaultTiersForVenue(venueType: VenueType): TierPrices {
   if (venueType === 'cinema') return { front: 350, mid: 550, vip: 950 };
   if (venueType === 'football') return { front: 750, mid: 1500, vip: 3200 };
+  if (venueType === 'cricket') return { front: 900, mid: 1800, vip: 4200 };
   if (venueType === 'basketball') return { front: 800, mid: 1600, vip: 3600 };
   return { front: 600, mid: 1200, vip: 2500 };
 }
@@ -141,6 +146,7 @@ export function defaultTiersForVenue(venueType: VenueType): TierPrices {
 export function categoryToVenueType(category: EventCategory): VenueType {
   if (category === 'Movies') return 'cinema';
   if (category === 'Football') return 'football';
+  if (category === 'Cricket') return 'cricket';
   if (category === 'Basketball') return 'basketball';
   return 'show';
 }
@@ -148,6 +154,7 @@ export function categoryToVenueType(category: EventCategory): VenueType {
 export function defaultPosterForCategory(category: EventCategory): string {
   if (category === 'Movies') return '/src/assets/images/hero_eetha_cinema_1796533406131.webp';
   if (category === 'Football') return '/src/assets/images/football_stadium_night_1796533408139.webp';
+  if (category === 'Cricket') return '/src/assets/images/concert_arena_show_1796533408837.webp';
   if (category === 'Basketball') return '/src/assets/images/basketball_arena_night_1796548121549.jpg';
   return '/src/assets/images/concert_arena_show_1796533408837.webp';
 }

@@ -50,12 +50,15 @@ export function createCinemaScreenTexture(
   posterUrl?: string,
   onImageLoaded?: () => void
 ): THREE.CanvasTexture {
+  const cw = 1280;
+  const ch = 640;
   const w = 2048;
   const h = 1024;
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = cw;
+  canvas.height = ch;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(cw / w, ch / h);
 
   drawCinemaBackdrop(ctx, w, h, title, primaryHex, secondaryHex, label);
 
@@ -187,17 +190,171 @@ export function createExitSignTexture(maxAnisotropy: number): THREE.CanvasTextur
   return tex;
 }
 
+export function createCricketOutfieldTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  const cx = size / 2;
+  const cy = size / 2;
+
+  ctx.fillStyle = '#15803d';
+  ctx.fillRect(0, 0, size, size);
+
+  // Crisp alternating radial grass mowing bands
+  const slices = 32;
+  for (let i = 0; i < slices; i++) {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, size * 0.52, (i / slices) * Math.PI * 2, ((i + 1) / slices) * Math.PI * 2);
+    ctx.closePath();
+    ctx.fillStyle = i % 2 === 0 ? '#16a34a' : '#15803d';
+    ctx.fill();
+  }
+
+  // Concentric circular grass cut sheen
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+  ctx.lineWidth = 22;
+  for (let r = 110; r < 490; r += 44) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Outer boundary rope & 30-yard fielding circle
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.95)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 468, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 224, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Center 22-yard cricket pitch strip + practice strips
+  ctx.fillStyle = '#c8ad7f';
+  ctx.fillRect(cx - 24, cy - 82, 48, 164);
+  ctx.fillStyle = '#d6be92';
+  ctx.fillRect(cx - 12, cy - 82, 24, 164);
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(cx - 12, cy - 68, 24, 136);
+  // Popping creases top & bottom
+  ctx.beginPath();
+  ctx.moveTo(cx - 22, cy - 52);
+  ctx.lineTo(cx + 22, cy - 52);
+  ctx.moveTo(cx - 22, cy + 52);
+  ctx.lineTo(cx + 22, cy + 52);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+export function createDaylightSkyTexture(): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, '#1d8ce0');
+  grad.addColorStop(0.45, '#59b5f7');
+  grad.addColorStop(0.85, '#bae6fd');
+  grad.addColorStop(1, '#e0f2fe');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Soft sunlit cumulus cloud bands
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+  const clouds = [
+    [130, 140, 72, 28],
+    [175, 134, 64, 34],
+    [225, 145, 56, 24],
+    [470, 118, 92, 32],
+    [525, 108, 78, 38],
+    [575, 122, 68, 26],
+    [820, 148, 84, 30],
+    [875, 138, 72, 34],
+    [920, 150, 56, 22],
+  ];
+  for (const [cx, cy, rx, ry] of clouds) {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createCinemaHeaderTexture(
+  maxAnisotropy: number,
+  brandTitle: string,
+  badgeText: string,
+  bgColor = '#1e3a5f',
+  accentColor = '#38bdf8'
+): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 192;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = bgColor;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  for (let x = 0; x < w; x += 128) {
+    ctx.fillRect(x, 0, 2, h);
+  }
+
+  ctx.fillStyle = accentColor;
+  ctx.fillRect(0, h - 6, w, 6);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '800 54px Outfit, system-ui, sans-serif';
+  ctx.fillText(brandTitle.toUpperCase().slice(0, 22), 54, h * 0.5);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#fde68a';
+  ctx.font = '800 44px "JetBrains Mono", monospace';
+  ctx.fillText(badgeText.toUpperCase().slice(0, 14), w - 54, h * 0.5);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+
 export function createFootballPitchTexture(
   maxAnisotropy: number,
   stripeDark = '#14532d',
   stripeLight = '#15803d'
 ): THREE.CanvasTexture {
+  const cw = 1280;
+  const ch = 850;
   const w = 2048;
   const h = 1360;
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = cw;
+  canvas.height = ch;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(cw / w, ch / h);
 
   const stripeCount = 18;
   const stripeW = w / stripeCount;
@@ -498,12 +655,15 @@ export function createStageScreenTexture(
   title = 'MERIDIAN PHILHARMONIC',
   subtitle = 'LIVE IN CONCERT'
 ): THREE.CanvasTexture {
+  const cw = 1280;
+  const ch = 640;
   const w = 2048;
   const h = 1024;
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = cw;
+  canvas.height = ch;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(cw / w, ch / h);
 
   const bg = ctx.createLinearGradient(0, 0, w, h);
   bg.addColorStop(0, '#090d1a');
@@ -561,12 +721,15 @@ export function createBasketballCourtTexture(
   awayColor = '#ea580c',
   groundLabel = 'MERIDIAN HOOPS ARENA'
 ): THREE.CanvasTexture {
+  const cw = 1152;
+  const ch = 630;
   const w = 2048;
   const h = 1120;
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = cw;
+  canvas.height = ch;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(cw / w, ch / h);
 
   // Dark painted apron border around hardwood
   ctx.fillStyle = '#0f172a';
@@ -579,7 +742,7 @@ export function createBasketballCourtTexture(
 
   // Glossy maple hardwood planks
   const woodPalette = ['#d89d58', '#cf9149', '#dfad6d', '#c98740', '#d59952'];
-  const stripH = 22;
+  const stripH = 38;
   ctx.save();
   ctx.beginPath();
   ctx.rect(padX, padY, courtW, courtH);
@@ -589,10 +752,10 @@ export function createBasketballCourtTexture(
     let x = padX - ((row * 97) % 240);
     let col = row * 3;
     while (x < padX + courtW) {
-      const plankW = 140 + ((col * 53) % 110);
+      const plankW = 210 + ((col * 67) % 130);
       ctx.fillStyle = woodPalette[(row + col) % woodPalette.length];
       ctx.fillRect(x, y, plankW + 1, stripH + 1);
-      ctx.strokeStyle = 'rgba(110, 58, 16, 0.24)';
+      ctx.strokeStyle = 'rgba(110, 58, 16, 0.22)';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(x, y, plankW, stripH);
       x += plankW;

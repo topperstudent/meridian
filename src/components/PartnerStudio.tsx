@@ -20,6 +20,7 @@ import { isLocalFallbackToken, localGetListings } from '../utils/localFallback';
 import PartnerAuthCard from './partner/PartnerAuthCard';
 import PartnerCreateForm from './partner/PartnerCreateForm';
 import PartnerInventoryList from './partner/PartnerInventoryList';
+import PartnerPaymentsDashboard from './partner/PartnerPaymentsDashboard';
 
 export interface PartnerSession {
   partnerId: string;
@@ -70,6 +71,7 @@ export default function PartnerStudio({
   onBackToCatalog,
 }: PartnerStudioProps) {
   const [needsFirstRunClaim, setNeedsFirstRunClaim] = useState<boolean | null>(null);
+  const [activeTab, setActiveTab] = useState<'listings' | 'payments'>('listings');
   const [listings, setListings] = useState<ManagedListingView[]>([]);
   const [loadingListings, setLoadingListings] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -377,78 +379,123 @@ export default function PartnerStudio({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4">
-              <p className="text-xs font-medium text-slate-600">Managed Venues</p>
-              <p
-                data-testid="kpi-venue-count"
-                className="mt-1 font-mono text-2xl font-bold text-slate-950 tabular-nums"
-              >
-                {listings.length}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4">
-              <p className="text-xs font-medium text-slate-600">Active Showtimes</p>
-              <p className="mt-1 font-mono text-2xl font-bold text-slate-950 tabular-nums">
-                {totalShowtimes}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4">
-              <p className="text-xs font-medium text-slate-600">Lowest Listed Ticket</p>
-              <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
-                {listings.length > 0 ? formatINR(lowestListedPrice) : '—'}
-              </p>
-            </div>
+          <div
+            role="tablist"
+            aria-label="Partner Studio sections"
+            className="inline-flex rounded-2xl border border-slate-200 bg-white p-1 shadow-xs"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'listings'}
+              data-testid="partner-tab-listings"
+              onClick={() => setActiveTab('listings')}
+              className={`min-h-[40px] rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer sm:text-sm ${
+                activeTab === 'listings'
+                  ? 'bg-slate-950 text-white'
+                  : 'text-slate-600 hover:text-slate-950'
+              }`}
+            >
+              Venues &amp; Showtimes
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'payments'}
+              data-testid="partner-tab-payments"
+              onClick={() => setActiveTab('payments')}
+              className={`min-h-[40px] rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer sm:text-sm ${
+                activeTab === 'payments'
+                  ? 'bg-slate-950 text-white'
+                  : 'text-slate-600 hover:text-slate-950'
+              }`}
+            >
+              Payments &amp; Ledger
+            </button>
           </div>
 
-          {statusMessage && (
-            <div
-              role="status"
-              data-testid="listing-success-banner"
-              className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900"
-            >
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
-              <span>{statusMessage}</span>
-            </div>
-          )}
-
-          {formError && (
-            <div
-              role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800"
-            >
-              {formError}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-            <PartnerCreateForm
-              events={events}
+          {activeTab === 'payments' ? (
+            <PartnerPaymentsDashboard
               authToken={authToken}
               session={session}
-              onError={(msg) => {
-                setFormError(msg || null);
-                if (msg) setStatusMessage(null);
-              }}
-              onCreated={(listing, nextEvents) => {
-                if (nextEvents) onCatalogUpdated(nextEvents);
-                setListings((prev) => [listing, ...prev]);
-                setStatusMessage(
-                  `Published "${listing.venueName}" live to Meridian's 3D booking catalog.`
-                );
-              }}
+              onSignOut={onSignOut}
             />
+          ) : (
+            <>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4">
+                  <p className="text-xs font-medium text-slate-600">Managed Venues</p>
+                  <p
+                    data-testid="kpi-venue-count"
+                    className="mt-1 font-mono text-2xl font-bold text-slate-950 tabular-nums"
+                  >
+                    {listings.length}
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4">
+                  <p className="text-xs font-medium text-slate-600">Active Showtimes</p>
+                  <p className="mt-1 font-mono text-2xl font-bold text-slate-950 tabular-nums">
+                    {totalShowtimes}
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4">
+                  <p className="text-xs font-medium text-slate-600">Lowest Listed Ticket</p>
+                  <p className="mt-1 font-mono text-2xl font-bold text-emerald-700 tabular-nums">
+                    {listings.length > 0 ? formatINR(lowestListedPrice) : '—'}
+                  </p>
+                </div>
+              </div>
 
-            <PartnerInventoryList
-              session={session}
-              listings={listings}
-              loading={loadingListings}
-              onPreviewIn3D={onPreviewIn3D}
-              onSavePrices={handleSavePrices}
-              onToggleStatus={handleToggleStatus}
-              onDelete={handleDeleteListing}
-            />
-          </div>
+              {statusMessage && (
+                <div
+                  role="status"
+                  data-testid="listing-success-banner"
+                  className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900"
+                >
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
+                  <span>{statusMessage}</span>
+                </div>
+              )}
+
+              {formError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800"
+                >
+                  {formError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+                <PartnerCreateForm
+                  events={events}
+                  authToken={authToken}
+                  session={session}
+                  onError={(msg) => {
+                    setFormError(msg || null);
+                    if (msg) setStatusMessage(null);
+                  }}
+                  onCreated={(listing, nextEvents) => {
+                    if (nextEvents) onCatalogUpdated(nextEvents);
+                    setListings((prev) => [listing, ...prev]);
+                    setStatusMessage(
+                      `Published "${listing.venueName}" live to Meridian's 3D booking catalog.`
+                    );
+                  }}
+                />
+
+                <PartnerInventoryList
+                  session={session}
+                  listings={listings}
+                  loading={loadingListings}
+                  onPreviewIn3D={onPreviewIn3D}
+                  onSavePrices={handleSavePrices}
+                  onToggleStatus={handleToggleStatus}
+                  onDelete={handleDeleteListing}
+                />
+              </div>
+            </>
+          )}
         </div>
       )}
     </main>

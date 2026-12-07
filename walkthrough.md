@@ -18,14 +18,17 @@
 | WebGL Context Resilience & Memory Leaks | `src/three/VenueViewport.tsx` | 210 | 3D scenes recreated shared geometries inside loops, lacked graceful WebGL failure fallback, and risked seat selection during pinch/drag gestures. | Medium | Fixed | Hoisted shared geometries across cinema/football/basketball builders, deduplicated disposal, wrapped WebGL initialization with `webglcontextlost` recovery and automatic 2D Seat Map fallback, and gated tap-to-select against multi-touch/orbit drag. |
 | Firestore Schema Parity for Event Dates | `firestore.rules` | 85 | `Booking` documents needed strict `eventDateLabel` validation parity across schema, rules, and client writes. | Low | Fixed | Added optional `eventDateLabel` string (`<= 80` chars) and `'razorpay'` payment method allowlist entries across `firebase-blueprint.json`, `firestore.rules`, and `firestoreService.ts`. |
 
+| Partner Payments Ledger & Cross-Tenant Isolation | `server/routes/partnerRoutes.ts` / `server/security.ts` | 99 | Partner organizations and admins needed revenue visibility without exposing customer emails/tokens or leaking another venue organizer's transactions. | High | Fixed | Added `GET /api/partner/payments` protected by `requirePartnerAuth`, filtering transactions strictly to `managedVenueIds` for partners (`admin` sees platform-wide) and omitting `customerEmail`, `customerName`, `phoneHash`, and QR pass secrets. |
+| GitHub Publishing & Credential Hygiene | `server/security.ts` / `src/components/SecureCheckoutModal.tsx` | 122 | Hardcoded Razorpay Test Key IDs or secrets in source files could expose test/live credentials when pushing to GitHub. | High | Fixed | Removed all hardcoded Razorpay key fallbacks from client and server code, moved `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` strictly to gitignored `.env`, kept `.env.example` empty, and enforced an automated source-tree secret scan in `server/pentest.test.ts`. |
+
 ### Safeguards Verified
 | Area | File | How It's Protected |
 |---|---|---|
-| Payment Secrets & Env Config | `server/security.ts` | `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, and `OTP_HMAC_SECRET` are read strictly from server environment variables (`process.env`) and never exposed to the browser or committed in `.env.example`. |
+| Payment Secrets & Env Config | `server/security.ts` / `.env` | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, and `OTP_HMAC_SECRET` are loaded strictly from gitignored `.env` / `process.env`; private secrets are never returned by API routes or committed to `.env.example`. |
 | Customer Form & Server Input Validation | `src/utils/bookingLogic.ts` | Shared `validateCustomerDetails` strictly validates full name, 10-digit Indian mobile numbers starting `6–9`, and email syntax on both frontend inline forms and backend lock/order creation. |
 | Firestore Access Isolation & Rules | `firestore.rules` | Enforces default-deny (`allow read, write: if false`), verified user/admin checks, owner-isolated booking queries, and owner-only booking cancellations (`paid_test`/`demo` -> `cancelled`) paired with `slotSeats` cleanup. |
-| Client-Side XSS Prevention | `src/components/TicketPassModal.tsx` | Renders ticket details, customer names, and statuses through escaped React JSX bindings and generates QR graphics via `QRCode.toDataURL` with zero PII in the encoded payload. |
-| Request Payload Type Checking | `server.ts` | Uses `isPlainObject` checks across mutating JSON handlers to reject malformed array or primitive bodies before reaching business logic. |
+| Client-Side & Server HTML XSS Prevention | `src/components/TicketPassModal.tsx` / `server/ticketHtml.ts` | Renders ticket details via escaped React JSX bindings and `escapeHtml` in server HTML templates, and escapes spreadsheet formula prefixes (`=`, `+`, `-`, `@`) on partner CSV exports. |
+| Request Payload & Prototype Guard | `server.ts` | Uses `isPlainObject` checks across mutating JSON handlers to reject malformed array or primitive bodies and block prototype-pollution keys before reaching business logic. |
 
 ## PoC Verification
 

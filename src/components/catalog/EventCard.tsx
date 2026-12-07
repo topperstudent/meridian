@@ -12,6 +12,7 @@ interface EventCardProps {
 
 function getDisplayCategoryLabel(category: EventCategory): string {
   if (category === 'Football') return 'Sports · Football';
+  if (category === 'Cricket') return 'Sports · Cricket';
   if (category === 'Basketball') return 'Sports · Basketball';
   return category;
 }
@@ -19,6 +20,7 @@ function getDisplayCategoryLabel(category: EventCategory): string {
 function CategoryIcon({ category }: { category: EventCategory }) {
   if (category === 'Movies') return <Film className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />;
   if (category === 'Football') return <Trophy className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />;
+  if (category === 'Cricket') return <Trophy className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />;
   if (category === 'Basketball') return <Trophy className="h-3.5 w-3.5 text-orange-400" aria-hidden="true" />;
   return <Music className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />;
 }
@@ -32,7 +34,7 @@ function getCategoryStyle(category: EventCategory) {
       pinClass: 'text-rose-600',
     };
   }
-  if (category === 'Football') {
+  if (category === 'Football' || category === 'Cricket') {
     return {
       topStripe: 'bg-gradient-to-r from-emerald-600 via-teal-500 to-sky-500',
       buttonClass: 'bg-emerald-600 hover:bg-emerald-500 text-white focus-visible:outline-emerald-600',
@@ -68,6 +70,8 @@ export default function EventCard({
       ? 'Nearby Theaters'
       : event.venueType === 'football'
       ? 'Match Grounds'
+      : event.venueType === 'cricket'
+      ? 'Cricket Stadiums'
       : event.venueType === 'basketball'
       ? 'Hoops Arenas'
       : 'Arena Venues';
@@ -76,6 +80,8 @@ export default function EventCard({
       ? 'theater'
       : event.venueType === 'football'
       ? 'ground'
+      : event.venueType === 'cricket'
+      ? 'stadium'
       : event.venueType === 'basketball'
       ? 'court'
       : 'arena';

@@ -1,18 +1,20 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { KeyRound, Phone, ShieldCheck, Smartphone, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { KeyRound, MapPin, Phone, ShieldCheck, Smartphone, X } from 'lucide-react';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { safeFetchJson } from '../utils/apiClient';
-import { validateIndianMobile } from '../utils/bookingLogic';
+import { CITY_SUGGESTIONS, validateIndianMobile } from '../utils/bookingLogic';
 
 export interface CustomerSession {
   token: string;
   maskedPhone: string;
   rawPhone: string;
+  city: string;
 }
 
 interface CustomerAuthModalProps {
   isOpen: boolean;
   initialPhone?: string;
+  initialCity?: string;
   onClose: () => void;
   onAuthenticated: (session: CustomerSession) => void;
 }
@@ -20,12 +22,15 @@ interface CustomerAuthModalProps {
 export default function CustomerAuthModal({
   isOpen,
   initialPhone = '',
+  initialCity = '',
   onClose,
   onAuthenticated,
 }: CustomerAuthModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const otpInputRef = useRef<HTMLInputElement | null>(null);
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
   const [phone, setPhone] = useState(initialPhone);
+  const [city, setCity] = useState(initialCity);
   const [otp, setOtp] = useState('');
   const [challengeId, setChallengeId] = useState('');
   const [maskedPhone, setMaskedPhone] = useState('');
@@ -38,7 +43,17 @@ export default function CustomerAuthModal({
     if (!isOpen) return;
     setErrorMsg(null);
     if (initialPhone) setPhone(initialPhone);
-  }, [isOpen, initialPhone]);
+    if (initialCity) setCity(initialCity);
+  }, [isOpen, initialPhone, initialCity]);
+
+  useEffect(() => {
+    if (isOpen && step === 'otp') {
+      const id = window.requestAnimationFrame(() => {
+        otpInputRef.current?.focus({ preventScroll: true });
+      });
+      return () => window.cancelAnimationFrame(id);
+    }
+  }, [isOpen, step]);
 
   useEffect(() => {
     if (cooldownSec <= 0) return;
@@ -46,12 +61,14 @@ export default function CustomerAuthModal({
     return () => window.clearTimeout(t);
   }, [cooldownSec]);
 
+  const handleCloseSafe = useCallback(() => {
+    if (!busy) onClose();
+  }, [busy, onClose]);
+
   useDialogA11y({
     isOpen,
     dialogRef,
-    onClose: () => {
-      if (!busy) onClose();
-    },
+    onClose: handleCloseSafe,
     closeOnEscape: !busy,
   });
 
@@ -151,6 +168,7 @@ export default function CustomerAuthModal({
         token,
         maskedPhone: res.data.maskedPhone || maskedPhone,
         rawPhone: phone.trim(),
+        city: city.trim(),
       });
       setStep('phone');
       setOtp('');
@@ -180,10 +198,10 @@ export default function CustomerAuthModal({
             <Smartphone className="h-5 w-5 text-amber-400" aria-hidden="true" />
             <div>
               <h2 id="customer-auth-title" className="font-display text-lg font-bold text-white">
-                Mobile Sign In
+                Sign In &amp; Save Location
               </h2>
               <p className="text-xs text-slate-300">
-                Screen-based OTP · Manage &amp; cancel your tickets
+                Stay signed in · See your booked seats in orange
               </p>
             </div>
           </div>
@@ -233,8 +251,34 @@ export default function CustomerAuthModal({
                   disabled={busy}
                   className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base font-medium text-slate-950 placeholder:text-slate-400 focus:border-slate-950 focus:outline-none sm:text-sm"
                 />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="customer-login-city"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-slate-800"
+                >
+                  <MapPin className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
+                  <span>Your City / Location</span>
+                </label>
+                <input
+                  id="customer-login-city"
+                  data-testid="customer-login-city"
+                  type="text"
+                  list="meridian-auth-city-list"
+                  placeholder="Enter city (e.g. Pune, Mumbai, Bengaluru)"
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  disabled={busy}
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base font-medium text-slate-950 placeholder:text-slate-400 focus:border-slate-950 focus:outline-none sm:text-sm"
+                />
+                <datalist id="meridian-auth-city-list">
+                  {CITY_SUGGESTIONS.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
                 <p className="mt-1.5 text-[11px] text-slate-600">
-                  No external SMS needed — your one-time verification code appears securely on screen.
+                  Shows available theaters, cricket &amp; football grounds near your city.
                 </p>
               </div>
 
@@ -298,10 +342,12 @@ export default function CustomerAuthModal({
                   <span>Enter 6-Digit OTP</span>
                 </label>
                 <input
+                  ref={otpInputRef}
                   id="customer-otp-input"
                   data-testid="customer-otp-input"
                   type="text"
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   maxLength={6}
                   placeholder="6-digit code"
                   value={otp}

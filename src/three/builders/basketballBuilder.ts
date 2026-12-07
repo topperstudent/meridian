@@ -33,18 +33,18 @@ export function buildBasketballScene(
   const arenaName = venueChoice?.name ?? event.venueName;
   const arenaArea = venueChoice?.areaTag ?? event.city;
 
-  const hemi = new THREE.HemisphereLight(0xfde68a, 0x0b1220, 0.92);
+  const hemi = new THREE.HemisphereLight(0xfde68a, 0x070c16, 0.46);
   root.add(hemi);
 
-  const key = new THREE.DirectionalLight(0xfff7ed, 1.48);
+  const key = new THREE.DirectionalLight(0xfff7ed, 0.84);
   key.position.set(16, 34, 20);
   root.add(key);
 
-  const fill = new THREE.DirectionalLight(0x93c5fd, 0.72);
+  const fill = new THREE.DirectionalLight(0x93c5fd, 0.36);
   fill.position.set(-18, 28, -16);
   root.add(fill);
 
-  const courtPulseLight = new THREE.PointLight(0xfbbf24, 26, 34, 1.4);
+  const courtPulseLight = new THREE.PointLight(0xfbbf24, 16, 34, 1.45);
   courtPulseLight.position.set(0, 8.8, 0);
   root.add(courtPulseLight);
 
@@ -282,8 +282,8 @@ export function buildBasketballScene(
     map: scoreboardTex,
     emissive: 0xffffff,
     emissiveMap: scoreboardTex,
-    emissiveIntensity: 0.96,
-    roughness: 0.25,
+    emissiveIntensity: 0.82,
+    roughness: 0.28,
   });
   const screenSides: Array<{ pos: [number, number, number]; rotY: number }> = [
     { pos: [0, 10.6, 3.44], rotY: 0 },
@@ -302,8 +302,8 @@ export function buildBasketballScene(
   const jumbotronHaloMat = new THREE.MeshStandardMaterial({
     color: 0xf97316,
     emissive: 0xf97316,
-    emissiveIntensity: 1.5,
-    roughness: 0.2,
+    emissiveIntensity: 0.95,
+    roughness: 0.24,
   });
   const haloGeo = new THREE.TorusGeometry(4.95, 0.1, 8, 36);
   [8.7, 12.5].forEach((hy) => {
@@ -449,11 +449,11 @@ export function buildBasketballScene(
     },
     animate: (elapsedSec: number) => {
       const wave = 0.5 + 0.5 * Math.sin(elapsedSec * 2.1);
-      fasciaMat.emissiveIntensity = 0.55 + wave * 0.45;
-      jumbotronHaloMat.emissiveIntensity = 1.2 + Math.sin(elapsedSec * 2.8) * 0.45;
-      courtPulseLight.intensity = 24 + Math.sin(elapsedSec * 1.7) * 4;
-      coneMatOrange.opacity = 0.032 + wave * 0.022;
-      coneMatCyan.opacity = 0.054 - wave * 0.02;
+      fasciaMat.emissiveIntensity = 0.42 + wave * 0.28;
+      jumbotronHaloMat.emissiveIntensity = 0.85 + Math.sin(elapsedSec * 2.8) * 0.28;
+      courtPulseLight.intensity = 15 + Math.sin(elapsedSec * 1.7) * 2.5;
+      coneMatOrange.opacity = 0.025 + wave * 0.016;
+      coneMatCyan.opacity = 0.04 - wave * 0.015;
     },
     dispose: () => {
       disposables.forEach((d) => d.dispose());

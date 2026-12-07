@@ -1,12 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, LocateFixed, MapPin, Navigation, Sparkles, X } from 'lucide-react';
-import {
-  AREA_OPTIONS,
-  type EventItem,
-  type VenueLocationOption,
-} from '../data/events';
+import { ArrowRight, LocateFixed, MapPin, Sparkles, X } from 'lucide-react';
+import type { EventItem, VenueLocationOption } from '../data/events';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import {
+  CITY_SUGGESTIONS,
   formatINR,
   getNearbyVenuesForEvent,
   getVenueLowestPrice,
@@ -15,7 +12,8 @@ import {
 interface VenuePickerModalProps {
   event: EventItem | null;
   areaId: string;
-  onChangeArea: (areaId: string) => void;
+  cityQuery: string;
+  onChangeCityQuery: (city: string) => void;
   onDetectArea?: () => void;
   detectingArea?: boolean;
   sortBy?: 'nearest' | 'cheapest';
@@ -31,7 +29,8 @@ interface VenuePickerModalProps {
 export default function VenuePickerModal({
   event,
   areaId,
-  onChangeArea,
+  cityQuery,
+  onChangeCityQuery,
   onDetectArea,
   detectingArea = false,
   sortBy = 'nearest',
@@ -56,7 +55,7 @@ export default function VenuePickerModal({
 
   const nearbyVenues = useMemo(() => {
     if (!event) return [];
-    const list = getNearbyVenuesForEvent(event, areaId);
+    const list = getNearbyVenuesForEvent(event, areaId, cityQuery);
     if (activeSort === 'cheapest') {
       return [...list].sort((a, b) => {
         const priceDiff =
@@ -67,7 +66,7 @@ export default function VenuePickerModal({
       });
     }
     return list;
-  }, [event, areaId, activeSort]);
+  }, [event, areaId, cityQuery, activeSort]);
 
   const [selectedVenueId, setSelectedVenueId] = useState<string>('');
   const [selectedShowtime, setSelectedShowtime] = useState<string>('');
@@ -77,7 +76,7 @@ export default function VenuePickerModal({
     const first = nearbyVenues[0];
     setSelectedVenueId(first.id);
     setSelectedShowtime(first.showtimes[0] ?? event.showtimes[0]);
-  }, [event, areaId, nearbyVenues]);
+  }, [event, areaId, cityQuery, nearbyVenues]);
 
   useDialogA11y({
     isOpen: Boolean(event),
@@ -98,15 +97,17 @@ export default function VenuePickerModal({
     event.venueType === 'cinema'
       ? 'Nearby Theaters & Formats'
       : event.venueType === 'football'
-      ? 'Select Match Ground & Area'
+      ? 'Select Match Ground & City'
+      : event.venueType === 'cricket'
+      ? 'Select Cricket Stadium & City'
       : event.venueType === 'basketball'
-      ? 'Select Basketball Court & Area'
+      ? 'Select Basketball Court & City'
       : 'Nearby Live Arenas';
 
   const ctaColor =
     event.venueType === 'cinema'
       ? 'bg-rose-600 hover:bg-rose-500 text-white'
-      : event.venueType === 'football'
+      : event.venueType === 'football' || event.venueType === 'cricket'
       ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
       : event.venueType === 'basketball'
       ? 'bg-orange-600 hover:bg-orange-500 text-white'
@@ -167,42 +168,50 @@ export default function VenuePickerModal({
           </div>
         </div>
 
-        {/* Crisp Light Area Switcher & Sort Bar */}
+        {/* Manual City Search & Sort Bar */}
         <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 sm:px-6 space-y-2">
-          <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
-            <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-slate-600">
-              <Navigation className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
-              Area:
-            </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[180px]">
+              <MapPin
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-rose-600"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                list="meridian-picker-city-list"
+                aria-label="Enter city or neighborhood"
+                placeholder="Search city / area (e.g. Pune, Mumbai)..."
+                value={cityQuery}
+                onChange={(e) => onChangeCityQuery(e.target.value)}
+                className="min-h-[38px] w-full rounded-xl border border-slate-300 bg-white pl-8 pr-8 text-base text-slate-950 placeholder:text-slate-400 focus:border-slate-950 focus:outline-none sm:text-xs"
+              />
+              {cityQuery.trim().length > 0 && (
+                <button
+                  type="button"
+                  aria-label="Clear city filter"
+                  onClick={() => onChangeCityQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-slate-800 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+              <datalist id="meridian-picker-city-list">
+                {CITY_SUGGESTIONS.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+            </div>
             {onDetectArea && (
               <button
                 type="button"
                 onClick={onDetectArea}
                 disabled={detectingArea}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-800 whitespace-nowrap hover:bg-rose-100 disabled:opacity-60 cursor-pointer"
+                className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 whitespace-nowrap hover:bg-rose-100 disabled:opacity-60 cursor-pointer"
               >
                 <LocateFixed className={`h-3.5 w-3.5 ${detectingArea ? 'animate-spin' : ''}`} aria-hidden="true" />
-                <span>{detectingArea ? 'Locating...' : 'Detect'}</span>
+                <span>{detectingArea ? 'Locating...' : 'GPS'}</span>
               </button>
             )}
-            {AREA_OPTIONS.map((area) => {
-              const isActive = area.id === areaId;
-              return (
-                <button
-                  key={area.id}
-                  type="button"
-                  onClick={() => onChangeArea(area.id)}
-                  aria-pressed={isActive}
-                  className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                    isActive
-                      ? 'bg-slate-950 text-white'
-                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  {area.shortLabel}
-                </button>
-              );
-            })}
           </div>
 
           <div className="flex items-center justify-between gap-2">
@@ -258,7 +267,7 @@ export default function VenuePickerModal({
                       {idx === 0 && (
                         <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
                           <Sparkles className="h-3 w-3" aria-hidden="true" />
-                          {activeSort === 'cheapest' ? 'Cheapest' : 'Nearest'}
+                          {activeSort === 'cheapest' ? 'Cheapest' : 'Best Match'}
                         </span>
                       )}
                     </div>

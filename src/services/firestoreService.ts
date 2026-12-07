@@ -21,12 +21,17 @@ import {
   type EventItem,
   type TierPrices,
   type VenueLocationOption,
+  type VenueStyleKey,
   type VenueType,
   type VenueVibeKey,
 } from '../data/events';
 import type { ManagedListingView, PartnerSession } from '../components/PartnerStudio';
 import { ADMIN_EMAILS, db, handleFirestoreError, OperationType } from '../firebase';
-import { generateVenueSeats, type ConfirmedBooking } from '../utils/bookingLogic';
+import {
+  generateVenueSeats,
+  type ConfirmedBooking,
+  type PaymentMethodType,
+} from '../utils/bookingLogic';
 
 export const FIREBASE_TOKEN_PREFIX = 'firebase.';
 
@@ -49,6 +54,7 @@ interface FirestoreListingDoc {
   hallOrGround: string;
   features: string;
   vibe: VenueVibeKey;
+  venueStyle?: VenueStyleKey;
   showtimes: string[];
   seatCount?: number;
   priceFront: number;
@@ -74,7 +80,7 @@ interface FirestoreBookingDoc {
   subtotal: number;
   bookingFee: number;
   total: number;
-  paymentMethod: 'upi' | 'card' | 'netbanking' | 'razorpay';
+  paymentMethod: PaymentMethodType;
   passLabel: string;
   passSignature: string;
   customerName?: string;
@@ -94,6 +100,7 @@ function sanitizeId(raw: string, fallback = 'id'): string {
 function defaultPosterForCategory(category: EventCategory): string {
   if (category === 'Movies') return '/src/assets/images/hero_eetha_cinema_1796533406131.webp';
   if (category === 'Football') return '/src/assets/images/football_stadium_night_1796533408139.webp';
+  if (category === 'Cricket') return '/src/assets/images/concert_arena_show_1796533408837.webp';
   if (category === 'Basketball') return '/src/assets/images/basketball_arena_night_1796548121549.jpg';
   return '/src/assets/images/concert_arena_show_1796533408837.webp';
 }
@@ -101,6 +108,7 @@ function defaultPosterForCategory(category: EventCategory): string {
 function categoryToVenueType(category: EventCategory): VenueType {
   if (category === 'Movies') return 'cinema';
   if (category === 'Football') return 'football';
+  if (category === 'Cricket') return 'cricket';
   if (category === 'Basketball') return 'basketball';
   return 'show';
 }
@@ -238,6 +246,7 @@ export async function fetchLiveFirestoreEvents(baseEvents: EventItem[]): Promise
       hallOrGround: item.hallOrGround,
       features: item.features,
       vibe: item.vibe,
+      ...(item.venueStyle ? { venueStyle: item.venueStyle } : {}),
       distanceKmByArea,
       showtimes: item.showtimes,
       ...(typeof item.seatCount === 'number' ? { seatCount: item.seatCount } : {}),
@@ -268,11 +277,13 @@ export async function fetchLiveFirestoreEvents(baseEvents: EventItem[]): Promise
         const minPrice = Math.min(item.priceFront, item.priceMid, item.priceVip);
         const parts = item.title.split(/\s+vs\s+/i);
         const matchMeta =
-          venueType === 'football' || venueType === 'basketball'
+          venueType === 'football' || venueType === 'basketball' || venueType === 'cricket'
             ? {
                 competition:
                   venueType === 'basketball'
                     ? 'PRO HARDWOOD SERIES · LIVE FIXTURE'
+                    : venueType === 'cricket'
+                    ? 'CRICKET STADIUM SERIES · LIVE FIXTURE'
                     : 'MATCHDAY · FLOODLIGHT FIXTURE',
                 homeTeam: (parts[0] || 'Home Squad').trim().slice(0, 28),
                 awayTeam: (parts[1] || 'Visitors').trim().slice(0, 28),
@@ -281,7 +292,12 @@ export async function fetchLiveFirestoreEvents(baseEvents: EventItem[]): Promise
                 awayShort:
                   (parts[1] || 'AWAY').replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'AWAY',
                 homeColor: '#0284c7',
-                awayColor: venueType === 'basketball' ? '#ea580c' : '#e11d48',
+                awayColor:
+                  venueType === 'basketball'
+                    ? '#ea580c'
+                    : venueType === 'cricket'
+                    ? '#eab308'
+                    : '#e11d48',
               }
             : undefined;
 
@@ -357,6 +373,7 @@ export async function createFirestoreListing(
     hallOrGround: string;
     features: string;
     vibe: VenueVibeKey;
+    venueStyle?: VenueStyleKey;
     showtimes: string[];
     seatCount?: number;
     tierPrices: TierPrices;
@@ -406,6 +423,7 @@ export async function createFirestoreListing(
     hallOrGround: input.hallOrGround.trim().slice(0, 60),
     features: (input.features.trim() || '3D Interactive Sightlines').slice(0, 140),
     vibe: input.vibe,
+    ...(input.venueStyle ? { venueStyle: input.venueStyle } : {}),
     showtimes: cleanShowtimes,
     ...(cleanSeatCount !== undefined ? { seatCount: cleanSeatCount } : {}),
     priceFront,

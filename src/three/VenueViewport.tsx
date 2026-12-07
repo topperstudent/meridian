@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { EventItem, VenueLocationOption } from '../data/events';
 import { formatINR, type SeatData } from '../utils/bookingLogic';
 import { animateDynamicSeats, applySeatMeshState, buildVenueScene } from './venueBuilders';
@@ -92,37 +91,31 @@ export default function VenueViewport({
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const getTargetDpr = () =>
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isCoarsePointer ? 1.5 : 2);
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isCoarsePointer ? 2 : 2.25);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x070a12);
-    scene.fog = new THREE.FogExp2(0x070a12, 0.008);
+    scene.background = new THREE.Color(0x04060c);
+    scene.fog = new THREE.FogExp2(0x04060c, 0.0038);
 
     const width = mount.clientWidth || window.innerWidth;
     const height = mount.clientHeight || window.innerHeight;
     const camera = new THREE.PerspectiveCamera(50, width / height, 0.2, 240);
 
     let renderer: THREE.WebGLRenderer;
-    let envTex: THREE.Texture;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl && !isCoarsePointer,
+        antialias: !isSoftwareGl,
         powerPreference: 'high-performance',
       });
       renderer.setSize(width, height);
       renderer.setPixelRatio(getTargetDpr());
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.15;
+      renderer.toneMappingExposure = 0.78;
       renderer.shadowMap.enabled = !isSoftwareGl && !isCoarsePointer;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.domElement.style.touchAction = 'none';
       mount.appendChild(renderer.domElement);
-
-      const pmremGenerator = new THREE.PMREMGenerator(renderer);
-      envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-      scene.environment = envTex;
-      pmremGenerator.dispose();
     } catch {
       onWebGLErrorRef.current?.(
         '3D WebGL acceleration is unavailable on this browser. Switched to the interactive 2D seat map.'
@@ -440,12 +433,13 @@ export default function VenueViewport({
       activePointers.delete(e.pointerId);
       const rt = runtimeRef.current;
       const dist = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
+      const tapThreshold = e.pointerType === 'touch' ? 12 : 6;
       const isCleanSingleTap =
         e.isPrimary !== false &&
         !hadMultiTouch &&
-        !orbitMoved &&
+        (!orbitMoved || dist <= tapThreshold) &&
         activePointers.size === 0 &&
-        dist <= 6;
+        dist <= tapThreshold;
 
       if (activePointers.size === 0) {
         hadMultiTouch = false;
@@ -528,7 +522,6 @@ export default function VenueViewport({
         scene.remove(runtimeRef.current.venue.root);
         runtimeRef.current.venue.dispose();
       }
-      envTex.dispose();
       controls.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === mount) mount.removeChild(renderer.domElement);
@@ -554,6 +547,16 @@ export default function VenueViewport({
       rt.venue.dispose();
       rt.venue = null;
       rt.hoveredMesh = null;
+    }
+
+    if (event.venueType === 'cricket') {
+      rt.scene.background = new THREE.Color(0x5bb3f5);
+      rt.scene.fog = new THREE.FogExp2(0x7cc4f8, 0.0018);
+      rt.renderer.toneMappingExposure = 0.94;
+    } else {
+      rt.scene.background = new THREE.Color(0x04060c);
+      rt.scene.fog = new THREE.FogExp2(0x04060c, 0.0038);
+      rt.renderer.toneMappingExposure = 0.78;
     }
 
     const built = buildVenueScene(

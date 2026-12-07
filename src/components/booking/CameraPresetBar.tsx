@@ -11,7 +11,6 @@ interface CameraPresetBarProps {
   overviewLabel: string;
   frontLabel: string;
   sightlineLabel: string;
-  hallOrGround: string;
   onPreset: (
     mode: 'overview' | 'front' | 'reset' | 'section' | 'seat' | 'zoomIn' | 'zoomOut',
     tierKey?: string
@@ -30,7 +29,6 @@ export default function CameraPresetBar({
   overviewLabel,
   frontLabel,
   sightlineLabel,
-  hallOrGround,
   onPreset,
   onLeaveSeat,
   onSwitchTo2D,
@@ -39,11 +37,10 @@ export default function CameraPresetBar({
     <div
       role="region"
       aria-label="Camera views"
-      className="pointer-events-auto hidden lg:flex fixed bottom-5 left-[calc((100vw-384px)/2)] z-20 -translate-x-1/2 flex-col items-center gap-2 max-w-[calc(100vw-408px)]"
+      className="pointer-events-auto hidden lg:flex fixed bottom-5 left-[calc((100vw-384px)/2)] z-20 -translate-x-1/2 flex-col items-center gap-1.5 max-w-[calc(100vw-408px)]"
     >
       {tiers.length > 0 && !isSeatedMode && (
-        <div className="flex flex-wrap items-center justify-center gap-1 rounded-xl border border-white/15 bg-[#0e1526]/90 px-2 py-1 shadow-xl">
-          <span className="px-1.5 text-[11px] font-semibold text-slate-300">Sections:</span>
+        <div className="flex flex-wrap items-center justify-center gap-1 rounded-xl border border-white/12 bg-[#0b101d]/85 px-1.5 py-1 shadow-lg backdrop-blur-xs">
           {tiers.map((tier) => {
             const isTierActive = activePreset === 'section' && activeTierKey === tier.key;
             return (
@@ -55,7 +52,7 @@ export default function CameraPresetBar({
                 className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   isTierActive
                     ? 'bg-amber-400 text-slate-950'
-                    : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
                 }`}
               >
                 {tier.shortLabel}
@@ -65,13 +62,13 @@ export default function CameraPresetBar({
         </div>
       )}
 
-      <div className="flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#0e1526]/95 p-1.5 shadow-2xl">
+      <div className="flex items-center gap-1 rounded-2xl border border-white/15 bg-[#0b101d]/90 p-1.5 shadow-2xl backdrop-blur-xs">
         <button
           type="button"
           data-preset="overview"
           aria-pressed={activePreset === 'overview'}
           onClick={() => onPreset('overview')}
-          className={`inline-flex items-center rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+          className={`inline-flex items-center rounded-xl px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
             activePreset === 'overview'
               ? 'bg-sky-600 text-white'
               : 'text-slate-200 hover:bg-white/10 hover:text-white'
@@ -85,7 +82,7 @@ export default function CameraPresetBar({
           data-preset="front"
           aria-pressed={activePreset === 'front'}
           onClick={() => onPreset('front')}
-          className={`inline-flex items-center rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+          className={`inline-flex items-center rounded-xl px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
             activePreset === 'front'
               ? 'bg-sky-600 text-white'
               : 'text-slate-200 hover:bg-white/10 hover:text-white'
@@ -99,7 +96,7 @@ export default function CameraPresetBar({
             type="button"
             data-testid="leave-seat-btn"
             onClick={onLeaveSeat}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 whitespace-nowrap hover:bg-amber-400 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 whitespace-nowrap hover:bg-amber-400 transition-colors cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Leave Seat ({seatedSeatId})</span>
@@ -111,9 +108,9 @@ export default function CameraPresetBar({
             data-testid="view-from-seat-btn"
             disabled={!hasSelectedSeats}
             onClick={() => onPreset('seat')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
               !hasSelectedSeats
-                ? 'cursor-not-allowed text-slate-400 opacity-60'
+                ? 'cursor-not-allowed text-slate-500 opacity-60'
                 : 'cursor-pointer bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
             }`}
           >
@@ -123,7 +120,7 @@ export default function CameraPresetBar({
         )}
 
         {!isSeatedMode && (
-          <div className="flex items-center gap-0.5 border-l border-white/15 pl-1.5 ml-0.5">
+          <div className="flex items-center gap-0.5 border-l border-white/15 pl-1 ml-0.5">
             <button
               type="button"
               aria-label="Zoom in"
@@ -156,18 +153,12 @@ export default function CameraPresetBar({
           type="button"
           data-testid="switch-to-2d-btn"
           onClick={onSwitchTo2D}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold text-white whitespace-nowrap hover:bg-white/20 transition-colors cursor-pointer ml-0.5"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap hover:bg-white/20 transition-colors cursor-pointer ml-0.5"
         >
           <Grid2x2 className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
           <span>2D Map</span>
         </button>
       </div>
-
-      <p className="rounded-lg bg-[#0e1526]/90 px-3 py-1 text-xs text-slate-200">
-        {isSeatedMode
-          ? `Human-Eye Seat View (${seatedSeatId}) · Press Esc or Leave Seat to return`
-          : `${hallOrGround} · Drag to orbit · Scroll to zoom · Click any blue seat`}
-      </p>
     </div>
   );
 }

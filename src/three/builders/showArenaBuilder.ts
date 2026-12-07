@@ -19,16 +19,16 @@ export function buildShowArenaScene(
   venueChoice?: VenueLocationOption
 ): BuiltVenueScene {
   const ARC_CENTER_Z = -9.5;
-  const hemi = new THREE.HemisphereLight(0x7ca6e8, 0x0b0f1b, 0.85);
+  const hemi = new THREE.HemisphereLight(0x7ca6e8, 0x070a12, 0.42);
   root.add(hemi);
 
-  const key = new THREE.DirectionalLight(0xfff1dc, 1.32);
+  const key = new THREE.DirectionalLight(0xfff1dc, 0.72);
   key.position.set(22, 42, 26);
   root.add(key);
 
   const stageSpotL = new THREE.SpotLight(
     0x38bdf8,
-    88,
+    56,
     55,
     Math.PI / 5,
     0.55,
@@ -41,7 +41,7 @@ export function buildShowArenaScene(
 
   const stageSpotR = new THREE.SpotLight(
     0xfbbf24,
-    88,
+    56,
     55,
     Math.PI / 5,
     0.55,
@@ -52,7 +52,7 @@ export function buildShowArenaScene(
   root.add(stageSpotR.target);
   root.add(stageSpotR);
 
-  const stageGlow = new THREE.PointLight(0x38bdf8, 30, 32, 1.4);
+  const stageGlow = new THREE.PointLight(0x38bdf8, 18, 32, 1.45);
   stageGlow.position.set(0, 4.5, -11);
   root.add(stageGlow);
 
@@ -137,14 +137,14 @@ export function buildShowArenaScene(
   const cyanTrimMat = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
     emissive: 0x0ea5e9,
-    emissiveIntensity: 1.8,
-    roughness: 0.2,
+    emissiveIntensity: 1.05,
+    roughness: 0.24,
   });
   const goldTrimMat = new THREE.MeshStandardMaterial({
     color: 0xfbbf24,
     emissive: 0xf59e0b,
-    emissiveIntensity: 1.5,
-    roughness: 0.2,
+    emissiveIntensity: 0.92,
+    roughness: 0.24,
   });
 
   const deckStrip = new THREE.Mesh(
@@ -233,8 +233,8 @@ export function buildShowArenaScene(
       map: stageScreenTex,
       emissive: 0xffffff,
       emissiveMap: stageScreenTex,
-      emissiveIntensity: 1.05,
-      roughness: 0.3,
+      emissiveIntensity: 0.84,
+      roughness: 0.32,
     })
   );
   backdropScreen.position.set(0, 4.8, -3.86);
@@ -482,11 +482,11 @@ export function buildShowArenaScene(
     },
     animate: (elapsedSec: number) => {
       const wave = 0.5 + 0.5 * Math.sin(elapsedSec * 2.2);
-      cyanTrimMat.emissiveIntensity = 1.45 + wave * 0.55;
-      goldTrimMat.emissiveIntensity = 1.35 + (1 - wave) * 0.5;
-      beamMatCyan.opacity = 0.05 + wave * 0.03;
-      beamMatGold.opacity = 0.045 + (1 - wave) * 0.025;
-      stageGlow.intensity = 28 + Math.sin(elapsedSec * 1.8) * 5;
+      cyanTrimMat.emissiveIntensity = 0.92 + wave * 0.35;
+      goldTrimMat.emissiveIntensity = 0.84 + (1 - wave) * 0.3;
+      beamMatCyan.opacity = 0.036 + wave * 0.02;
+      beamMatGold.opacity = 0.032 + (1 - wave) * 0.018;
+      stageGlow.intensity = 17 + Math.sin(elapsedSec * 1.8) * 3;
     },
     dispose: () => {
       disposables.forEach((d) => d.dispose());

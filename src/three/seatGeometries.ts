@@ -5,56 +5,84 @@ import type { SeatData } from '../utils/bookingLogic';
 export const SEAT_PALETTES = {
   available: {
     color: 0x0ea5e9,
-    emissive: 0x063268,
-    emissiveIntensity: 0.34,
-    roughness: 0.34,
+    emissive: 0x0369a1,
+    emissiveIntensity: 0.22,
+    roughness: 0.36,
     metalness: 0.22,
   },
   hover: {
     color: 0x38bdf8,
     emissive: 0x0284c7,
-    emissiveIntensity: 1.05,
-    roughness: 0.18,
+    emissiveIntensity: 0.85,
+    roughness: 0.2,
     metalness: 0.28,
   },
   selected: {
-    color: 0xf59e0b,
-    emissive: 0xd97706,
-    emissiveIntensity: 1.05,
-    roughness: 0.18,
-    metalness: 0.28,
+    color: 0x10b981,
+    emissive: 0x059669,
+    emissiveIntensity: 0.82,
+    roughness: 0.2,
+    metalness: 0.26,
+  },
+  myBooked: {
+    color: 0xf97316,
+    emissive: 0xc2410c,
+    emissiveIntensity: 0.56,
+    roughness: 0.28,
+    metalness: 0.22,
   },
   booked: {
-    color: 0x451a22,
-    emissive: 0x000000,
-    emissiveIntensity: 0.0,
-    roughness: 0.86,
-    metalness: 0.06,
+    color: 0xdc2626,
+    emissive: 0x7f1d1d,
+    emissiveIntensity: 0.28,
+    roughness: 0.45,
+    metalness: 0.14,
   },
 };
 
+export interface SeatMaterialPool {
+  available: THREE.MeshStandardMaterial;
+  hover: THREE.MeshStandardMaterial;
+  selected: THREE.MeshStandardMaterial;
+  myBooked: THREE.MeshStandardMaterial;
+  booked: THREE.MeshStandardMaterial;
+}
+
 export function applySeatMeshState(mesh: THREE.Mesh, isHovered: boolean): void {
   const seat: SeatData = mesh.userData.seat;
-  let palette = SEAT_PALETTES.available;
+  const pool = mesh.userData.mats as SeatMaterialPool | undefined;
+  let nextMat = pool?.available;
   let yOffset = 0;
 
   if (seat.status === 'booked') {
-    palette = SEAT_PALETTES.booked;
-    yOffset = 0;
+    nextMat = seat.bookedByMe ? pool?.myBooked : pool?.booked;
+    yOffset = seat.bookedByMe ? 0.06 : 0;
   } else if (seat.status === 'selected') {
-    palette = SEAT_PALETTES.selected;
+    nextMat = pool?.selected;
     yOffset = isHovered ? 0.2 : 0.14;
   } else if (isHovered) {
-    palette = SEAT_PALETTES.hover;
+    nextMat = pool?.hover;
     yOffset = 0.12;
   }
 
-  const mat = mesh.material as THREE.MeshStandardMaterial;
-  mat.color.setHex(palette.color);
-  mat.emissive.setHex(palette.emissive);
-  mat.emissiveIntensity = palette.emissiveIntensity;
-  mat.roughness = palette.roughness;
-  mat.metalness = palette.metalness;
+  if (nextMat) {
+    mesh.material = nextMat;
+  } else {
+    let palette = SEAT_PALETTES.available;
+    if (seat.status === 'booked') {
+      palette = seat.bookedByMe ? SEAT_PALETTES.myBooked : SEAT_PALETTES.booked;
+    } else if (seat.status === 'selected') {
+      palette = SEAT_PALETTES.selected;
+    } else if (isHovered) {
+      palette = SEAT_PALETTES.hover;
+    }
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    mat.color.setHex(palette.color);
+    mat.emissive.setHex(palette.emissive);
+    mat.emissiveIntensity = palette.emissiveIntensity;
+    mat.roughness = palette.roughness;
+    mat.metalness = palette.metalness;
+  }
   mesh.position.y = seat.baseY + yOffset;
 }
 
@@ -64,6 +92,8 @@ export function animateDynamicSeats(
   elapsedSec: number
 ): boolean {
   let active = false;
+  let pulsedSelectedMat: THREE.MeshStandardMaterial | null = null;
+  let pulsedHoverMat: THREE.MeshStandardMaterial | null = null;
 
   for (let i = 0; i < seatMeshes.length; i++) {
     const mesh = seatMeshes[i];
@@ -72,16 +102,20 @@ export function animateDynamicSeats(
 
     if (seat.status === 'selected') {
       active = true;
-      const mat = mesh.material as THREE.MeshStandardMaterial;
       const hoverBoost = mesh === hoveredMesh ? 0.05 : 0;
       const wave = Math.sin(elapsedSec * 3.4 + i * 0.45);
-      mesh.position.y = seat.baseY + 0.15 + hoverBoost + wave * 0.042;
-      mat.emissiveIntensity = 0.96 + Math.sin(elapsedSec * 4.2 + i * 0.5) * 0.28;
+      mesh.position.y = seat.baseY + 0.14 + hoverBoost + wave * 0.038;
+      if (!pulsedSelectedMat) {
+        pulsedSelectedMat = mesh.material as THREE.MeshStandardMaterial;
+        pulsedSelectedMat.emissiveIntensity = 0.8 + Math.sin(elapsedSec * 3.8) * 0.16;
+      }
     } else if (mesh === hoveredMesh && seat.status === 'available') {
       active = true;
-      const mat = mesh.material as THREE.MeshStandardMaterial;
       mesh.position.y = seat.baseY + 0.12 + Math.sin(elapsedSec * 5.2) * 0.025;
-      mat.emissiveIntensity = 1.05 + Math.sin(elapsedSec * 6.0) * 0.22;
+      if (!pulsedHoverMat) {
+        pulsedHoverMat = mesh.material as THREE.MeshStandardMaterial;
+        pulsedHoverMat.emissiveIntensity = 0.85 + Math.sin(elapsedSec * 5.6) * 0.16;
+      }
     }
   }
 
@@ -114,17 +148,22 @@ function mergeNonIndexedParts(parts: THREE.BufferGeometry[]): THREE.BufferGeomet
   const merged = mergeGeometries(nonIndexed, false);
   nonIndexed.forEach((p) => p.dispose());
   merged.computeVertexNormals();
+  merged.userData.__sharedSeatGeo = true;
   return merged;
 }
 
+let cachedStandardSeatGeo: THREE.BufferGeometry | null = null;
+let cachedReclinerSeatGeo: THREE.BufferGeometry | null = null;
+
 export function createStandardSeatGeometry(): THREE.BufferGeometry {
+  if (cachedStandardSeatGeo) return cachedStandardSeatGeo;
   const parts: THREE.BufferGeometry[] = [];
 
-  const basePlate = new THREE.CylinderGeometry(0.16, 0.19, 0.045, 12);
+  const basePlate = new THREE.CylinderGeometry(0.16, 0.19, 0.045, 10);
   basePlate.translate(0, 0.022, 0);
   parts.push(basePlate);
 
-  const pedestal = new THREE.CylinderGeometry(0.072, 0.095, 0.24, 10);
+  const pedestal = new THREE.CylinderGeometry(0.072, 0.095, 0.24, 8);
   pedestal.translate(0, 0.16, 0);
   parts.push(pedestal);
 
@@ -134,8 +173,8 @@ export function createStandardSeatGeometry(): THREE.BufferGeometry {
     bevelEnabled: true,
     bevelThickness: 0.032,
     bevelSize: 0.032,
-    bevelSegments: 2,
-    curveSegments: 4,
+    bevelSegments: 1,
+    curveSegments: 2,
   });
   cushion.rotateX(Math.PI / 2);
   cushion.translate(0, 0.35, 0.04);
@@ -147,14 +186,13 @@ export function createStandardSeatGeometry(): THREE.BufferGeometry {
     bevelEnabled: true,
     bevelThickness: 0.03,
     bevelSize: 0.03,
-    bevelSegments: 2,
-    curveSegments: 4,
+    bevelSegments: 1,
+    curveSegments: 2,
   });
   backrest.rotateX(-0.15);
   backrest.translate(0, 0.58, -0.2);
   parts.push(backrest);
 
-  // Ergonomic side bolsters for crisp 4D specular definition
   const bolsterShape = createRoundedRectShape(0.075, 0.42, 0.03);
   [-0.225, 0.225].forEach((bx) => {
     const bolster = new THREE.ExtrudeGeometry(bolsterShape, {
@@ -176,8 +214,8 @@ export function createStandardSeatGeometry(): THREE.BufferGeometry {
     bevelEnabled: true,
     bevelThickness: 0.028,
     bevelSize: 0.028,
-    bevelSegments: 2,
-    curveSegments: 4,
+    bevelSegments: 1,
+    curveSegments: 2,
   });
   headrest.rotateX(-0.08);
   headrest.translate(0, 0.89, -0.22);
@@ -190,22 +228,24 @@ export function createStandardSeatGeometry(): THREE.BufferGeometry {
       bevelEnabled: true,
       bevelThickness: 0.016,
       bevelSize: 0.016,
-      bevelSegments: 2,
-      curveSegments: 3,
+      bevelSegments: 1,
+      curveSegments: 2,
     });
     armTop.rotateX(Math.PI / 2);
     armTop.translate(ax, 0.485, 0.02);
     parts.push(armTop);
 
-    const armPost = new THREE.CylinderGeometry(0.025, 0.032, 0.16, 8);
+    const armPost = new THREE.CylinderGeometry(0.025, 0.032, 0.16, 6);
     armPost.translate(ax, 0.38, 0.1);
     parts.push(armPost);
   });
 
-  return mergeNonIndexedParts(parts);
+  cachedStandardSeatGeo = mergeNonIndexedParts(parts);
+  return cachedStandardSeatGeo;
 }
 
 export function createReclinerSeatGeometry(): THREE.BufferGeometry {
+  if (cachedReclinerSeatGeo) return cachedReclinerSeatGeo;
   const parts: THREE.BufferGeometry[] = [];
 
   const baseShape = createRoundedRectShape(0.62, 0.6, 0.08);
@@ -215,7 +255,7 @@ export function createReclinerSeatGeometry(): THREE.BufferGeometry {
     bevelThickness: 0.025,
     bevelSize: 0.025,
     bevelSegments: 1,
-    curveSegments: 3,
+    curveSegments: 2,
   });
   base.rotateX(Math.PI / 2);
   base.translate(0, 0.2, 0.04);
@@ -228,7 +268,7 @@ export function createReclinerSeatGeometry(): THREE.BufferGeometry {
     bevelThickness: 0.035,
     bevelSize: 0.035,
     bevelSegments: 1,
-    curveSegments: 3,
+    curveSegments: 2,
   });
   cushion.rotateX(Math.PI / 2);
   cushion.translate(0, 0.34, 0.06);
@@ -254,7 +294,7 @@ export function createReclinerSeatGeometry(): THREE.BufferGeometry {
     bevelThickness: 0.035,
     bevelSize: 0.035,
     bevelSegments: 1,
-    curveSegments: 3,
+    curveSegments: 2,
   });
   backrest.rotateX(-0.24);
   backrest.translate(0, 0.62, -0.25);
@@ -267,7 +307,7 @@ export function createReclinerSeatGeometry(): THREE.BufferGeometry {
     bevelThickness: 0.03,
     bevelSize: 0.03,
     bevelSegments: 1,
-    curveSegments: 3,
+    curveSegments: 2,
   });
   headrest.rotateX(-0.16);
   headrest.translate(0, 0.98, -0.31);
@@ -288,7 +328,8 @@ export function createReclinerSeatGeometry(): THREE.BufferGeometry {
     parts.push(arm);
   });
 
-  return mergeNonIndexedParts(parts);
+  cachedReclinerSeatGeo = mergeNonIndexedParts(parts);
+  return cachedReclinerSeatGeo;
 }
 
 export function addSeatMeshes(
@@ -303,23 +344,23 @@ export function addSeatMeshes(
   const seatMeshes: THREE.Mesh[] = [];
   const seatsById = new Map<string, THREE.Mesh>();
 
+  const pooledMats: SeatMaterialPool = {
+    available: new THREE.MeshStandardMaterial(SEAT_PALETTES.available),
+    hover: new THREE.MeshStandardMaterial(SEAT_PALETTES.hover),
+    selected: new THREE.MeshStandardMaterial(SEAT_PALETTES.selected),
+    myBooked: new THREE.MeshStandardMaterial(SEAT_PALETTES.myBooked),
+    booked: new THREE.MeshStandardMaterial(SEAT_PALETTES.booked),
+  };
+
   for (const seat of seats) {
     const geo =
       reclinerGeo && seat.tierKey === 'recliner' ? reclinerGeo : standardGeo;
-    const mat = new THREE.MeshStandardMaterial({
-      color: SEAT_PALETTES.available.color,
-      emissive: SEAT_PALETTES.available.emissive,
-      emissiveIntensity: SEAT_PALETTES.available.emissiveIntensity,
-      roughness: SEAT_PALETTES.available.roughness,
-      metalness: SEAT_PALETTES.available.metalness,
-    });
-
-    const mesh = new THREE.Mesh(geo, mat);
+    const mesh = new THREE.Mesh(geo, pooledMats.available);
     mesh.position.set(seat.x, seat.y, seat.z);
     mesh.lookAt(seat.lookAt[0], seat.y, seat.lookAt[2]);
     mesh.castShadow = !isSoftwareGl;
     mesh.receiveShadow = !isSoftwareGl;
-    mesh.userData = { seat };
+    mesh.userData = { seat, mats: pooledMats };
 
     applySeatMeshState(mesh, false);
     seatsGroup.add(mesh);

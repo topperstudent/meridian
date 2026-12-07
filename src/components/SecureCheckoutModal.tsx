@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { CreditCard, RotateCcw, X } from 'lucide-react';
+import { ArrowRight, RotateCcw, X } from 'lucide-react';
 import type { EventItem, VenueLocationOption } from '../data/events';
 import { useDialogA11y } from '../hooks/useDialogA11y';
 import { safeFetchJson } from '../utils/apiClient';
 import {
-  formatINR,
   validateCustomerDetails,
   type ConfirmedBooking,
   type CustomerValidationErrors,
+  type PaymentMethodType,
   type PricingResult,
   type SeatData,
 } from '../utils/bookingLogic';
@@ -23,8 +23,9 @@ import {
   SandboxPayPanel,
 } from './checkout/CheckoutStatusPanels';
 import CheckoutSummaryCard from './checkout/CheckoutSummaryCard';
+import PaymentOptionsPanel from './checkout/PaymentOptionsPanel';
 
-export type PaymentMethod = 'upi' | 'card' | 'netbanking' | 'razorpay';
+export type PaymentMethod = PaymentMethodType;
 
 interface SecureCheckoutModalProps {
   isOpen: boolean;
@@ -69,7 +70,11 @@ export default function SecureCheckoutModal({
   const [fieldErrors, setFieldErrors] = useState<CustomerValidationErrors>({});
   const [touched, setTouched] = useState<{ fullName?: boolean; mobile?: boolean; email?: boolean }>({});
 
-  const [step, setStep] = useState<'details' | 'sandbox_pay' | 'failed' | 'offline_demo'>('details');
+  const [step, setStep] = useState<
+    'details' | 'payment_options' | 'sandbox_pay' | 'failed' | 'offline_demo'
+  >('details');
+  const [selectedMethod, setSelectedMethod] = useState<PaymentMethodType>('upi');
+  const [selectedMethodSubLabel, setSelectedMethodSubLabel] = useState('Google Pay / UPI');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [failureReason, setFailureReason] = useState<string | null>(null);
@@ -99,6 +104,8 @@ export default function SecureCheckoutModal({
     setActiveOrder(null);
     setFieldErrors({});
     setTouched({});
+    setSelectedMethod('upi');
+    setSelectedMethodSubLabel('Google Pay / UPI');
     submittingRef.current = false;
     if (initialPhone) setPhone(initialPhone);
   }, [isOpen, initialPhone]);
@@ -131,12 +138,14 @@ export default function SecureCheckoutModal({
     onClose();
   }, [activeOrder?.lockId, releaseActiveLock, onClose]);
 
+  const handleDialogEscape = useCallback(() => {
+    if (!busy) void handleCloseSafe();
+  }, [busy, handleCloseSafe]);
+
   useDialogA11y({
     isOpen,
     dialogRef,
-    onClose: () => {
-      if (!busy) void handleCloseSafe();
-    },
+    onClose: handleDialogEscape,
     closeOnEscape: !busy,
   });
 
@@ -153,7 +162,8 @@ export default function SecureCheckoutModal({
 
   const verifyPaymentWithServer = async (
     orderState: ActiveOrderState,
-    rzpResponse: RazorpayCheckoutSuccess
+    rzpResponse: RazorpayCheckoutSuccess,
+    paymentMethod: PaymentMethodType
   ) => {
     setBusy(true);
     setErrorMsg(null);
@@ -171,7 +181,7 @@ export default function SecureCheckoutModal({
           razorpayPaymentId: rzpResponse.razorpay_payment_id,
           razorpaySignature: rzpResponse.razorpay_signature,
           clientAmountPaise: orderState.amountPaise,
-          paymentMethod: 'razorpay',
+          paymentMethod,
         }),
       });
 
@@ -197,14 +207,15 @@ export default function SecureCheckoutModal({
 
   const openOfficialRazorpay = async (
     orderState: ActiveOrderState,
-    normalizedCustomer: { fullName: string; mobileE164: string; email: string }
+    normalizedCustomer: { fullName: string; mobileE164: string; email: string },
+    paymentMethod: PaymentMethodType
   ) => {
     const loaded = await loadRazorpayCheckoutScript();
-    if (!loaded || typeof window.Razorpay !== 'function') {
+    if (!loaded || typeof window.Razorpay !== 'function' || !orderState.keyId) {
       await releaseActiveLock(orderState.lockId);
       setActiveOrder(null);
       setFailureReason(
-        'Could not load Razorpay Checkout widget (check network or CSP). Your reserved seats have been released.'
+        'Could not load Razorpay Checkout widget (check network, key config, or CSP). Your reserved seats have been released.'
       );
       setStep('failed');
       setBusy(false);
@@ -223,14 +234,16 @@ export default function SecureCheckoutModal({
         name: normalizedCustomer.fullName,
         email: normalizedCustomer.email,
         contact: normalizedCustomer.mobileE164,
+        ...(paymentMethod !== 'razorpay' ? { method: paymentMethod } : {}),
       },
       notes: {
         eventId: event.id,
         venueId: venueChoice.id,
         showtime,
+        preferredOption: selectedMethodSubLabel,
         mode: 'TEST_MODE',
       },
-      theme: { color: '#e11d48' },
+      theme: { color: '#1652f0' },
       modal: {
         ondismiss: async () => {
           await releaseActiveLock(orderState.lockId);
@@ -242,7 +255,7 @@ export default function SecureCheckoutModal({
         },
       },
       handler: (response: RazorpayCheckoutSuccess) => {
-        void verifyPaymentWithServer(orderState, response);
+        void verifyPaymentWithServer(orderState, response, paymentMethod);
       },
     });
 
@@ -260,13 +273,26 @@ export default function SecureCheckoutModal({
     rzp.open();
   };
 
-  const handleProceedToCheckout = async (e: FormEvent) => {
+  const handleAdvanceToPaymentOptions = (e: FormEvent) => {
     e.preventDefault();
-    if (selectedSeats.length === 0 || busy || submittingRef.current) return;
+    if (selectedSeats.length === 0 || busy) return;
 
     setTouched({ fullName: true, mobile: true, email: true });
     const validation = runLiveValidation();
     if (!validation.valid) {
+      setErrorMsg('Please fix the highlighted customer details before continuing.');
+      return;
+    }
+    setErrorMsg(null);
+    setStep('payment_options');
+  };
+
+  const handleContinueAndPay = async () => {
+    if (selectedSeats.length === 0 || busy || submittingRef.current) return;
+
+    const validation = runLiveValidation();
+    if (!validation.valid) {
+      setStep('details');
       setErrorMsg('Please fix the highlighted customer details before proceeding.');
       return;
     }
@@ -328,7 +354,7 @@ export default function SecureCheckoutModal({
         mode: orderRes.data.mode ?? 'test_simulator',
         razorpayConfigured: Boolean(orderRes.data.razorpayConfigured),
         orderId: orderRes.data.orderId,
-        keyId: orderRes.data.keyId || 'rzp_test_U3y7w81yEE3egg',
+        keyId: orderRes.data.keyId || '',
         amountPaise: orderRes.data.amountPaise,
         lockId: orderRes.data.lockId,
         expiresAt: orderRes.data.expiresAt ?? Date.now() + 5 * 60 * 1000,
@@ -339,7 +365,7 @@ export default function SecureCheckoutModal({
       onSlotRefreshNeeded?.();
 
       if (orderState.mode === 'razorpay_test' && orderState.razorpayConfigured) {
-        await openOfficialRazorpay(orderState, validation.normalized);
+        await openOfficialRazorpay(orderState, validation.normalized, selectedMethod);
         return;
       }
 
@@ -389,11 +415,15 @@ export default function SecureCheckoutModal({
         return;
       }
 
-      await verifyPaymentWithServer(activeOrder, {
-        razorpay_order_id: activeOrder.orderId,
-        razorpay_payment_id: simRes.data.razorpayPaymentId,
-        razorpay_signature: simRes.data.razorpaySignature,
-      });
+      await verifyPaymentWithServer(
+        activeOrder,
+        {
+          razorpay_order_id: activeOrder.orderId,
+          razorpay_payment_id: simRes.data.razorpayPaymentId,
+          razorpay_signature: simRes.data.razorpaySignature,
+        },
+        selectedMethod
+      );
     } catch {
       setBusy(false);
       submittingRef.current = false;
@@ -422,7 +452,7 @@ export default function SecureCheckoutModal({
       venueChoice,
       showtime,
       selectedSeats,
-      paymentMethod: 'razorpay',
+      paymentMethod: selectedMethod,
       phone: check.normalized.mobileE164 || phone.trim(),
       customerName: check.normalized.fullName || undefined,
       customerEmail: check.normalized.email || undefined,
@@ -442,16 +472,18 @@ export default function SecureCheckoutModal({
         tabIndex={-1}
         className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl focus:outline-none sm:rounded-2xl"
       >
-        <div className="bg-[#0e1526] px-4 py-4 text-white sm:px-6">
+        <div className="bg-[#0e1526] px-4 py-3.5 text-white sm:px-6 sm:py-4">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 id="checkout-modal-title" className="font-display text-base font-bold text-white sm:text-lg">
-                  {step === 'sandbox_pay'
+                  {step === 'payment_options'
+                    ? 'Step 2 · Payment Options'
+                    : step === 'sandbox_pay'
                     ? 'Razorpay Checkout · TEST MODE'
                     : step === 'failed'
                     ? 'Payment Not Completed'
-                    : 'Customer Details & Checkout'}
+                    : 'Step 1 · Attendee Details'}
                 </h3>
                 <span className="rounded-md bg-amber-400/20 px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide text-amber-300">
                   TEST MODE
@@ -473,15 +505,17 @@ export default function SecureCheckoutModal({
         </div>
 
         <div className="light-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
-          <CheckoutSummaryCard
-            event={event}
-            venueChoice={venueChoice}
-            showtime={showtime}
-            selectedSeats={selectedSeats}
-            displayPricing={displayPricing}
-            hasActiveOrder={Boolean(activeOrder)}
-            remainingSeconds={remainingSeconds}
-          />
+          {step !== 'payment_options' && (
+            <CheckoutSummaryCard
+              event={event}
+              venueChoice={venueChoice}
+              showtime={showtime}
+              selectedSeats={selectedSeats}
+              displayPricing={displayPricing}
+              hasActiveOrder={Boolean(activeOrder)}
+              remainingSeconds={remainingSeconds}
+            />
+          )}
 
           {errorMsg && (
             <div
@@ -516,7 +550,27 @@ export default function SecureCheckoutModal({
                 setTouched((t) => ({ ...t, [field]: true }));
                 runLiveValidation();
               }}
-              onSubmit={handleProceedToCheckout}
+              onSubmit={handleAdvanceToPaymentOptions}
+            />
+          )}
+
+          {step === 'payment_options' && (
+            <PaymentOptionsPanel
+              customerName={fullName.trim() || 'Guest'}
+              selectedMethod={selectedMethod}
+              selectedSubLabel={selectedMethodSubLabel}
+              displayPricing={displayPricing}
+              seatCount={selectedSeats.length}
+              busy={busy}
+              onSelectMethod={(method, subLabel) => {
+                setSelectedMethod(method);
+                setSelectedMethodSubLabel(subLabel);
+              }}
+              onBackToDetails={() => {
+                setErrorMsg(null);
+                setStep('details');
+              }}
+              onContinueAndPay={() => void handleContinueAndPay()}
             />
           )}
 
@@ -537,90 +591,89 @@ export default function SecureCheckoutModal({
           {step === 'offline_demo' && <CheckoutOfflineDemoPanel />}
         </div>
 
-        <div className="flex gap-2 border-t border-slate-200 bg-slate-50 px-4 pt-3.5 pb-safe sm:gap-2.5 sm:px-6 sm:pb-4">
-          {step === 'details' && (
-            <>
+        {step !== 'payment_options' && (
+          <div className="flex gap-2 border-t border-slate-200 bg-slate-50 px-4 pt-3.5 pb-safe sm:gap-2.5 sm:px-6 sm:pb-4">
+            {step === 'details' && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleCloseSafe}
+                  className="min-h-[46px] shrink-0 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                >
+                  Back
+                </button>
+                <button
+                  type="submit"
+                  form="customer-checkout-form"
+                  data-testid="continue-to-payment-btn"
+                  disabled={busy}
+                  className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-rose-600 px-3 py-3 text-xs font-bold text-white hover:bg-rose-500 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 active:scale-[0.99] transition-all cursor-pointer sm:text-sm"
+                >
+                  <span>Continue to Payment Options</span>
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </button>
+              </>
+            )}
+
+            {step === 'sandbox_pay' && (
               <button
                 type="button"
-                onClick={handleCloseSafe}
-                className="min-h-[46px] shrink-0 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-              >
-                Back
-              </button>
-              <button
-                type="submit"
-                form="customer-checkout-form"
-                data-testid="payment-done-btn"
                 disabled={busy}
-                className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-rose-600 px-3 py-3 text-xs font-bold text-white hover:bg-rose-500 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 active:scale-[0.99] transition-all cursor-pointer sm:text-sm"
+                onClick={() => void handleSandboxFailure(true)}
+                className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
               >
-                <CreditCard className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="truncate">
-                  {busy
-                    ? 'Locking Seats...'
-                    : `Pay ${formatINR(pricing.total)} · Razorpay (TEST)`}
-                </span>
+                Cancel Payment &amp; Release Seats
               </button>
-            </>
-          )}
+            )}
 
-          {step === 'sandbox_pay' && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleSandboxFailure(true)}
-              className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
-            >
-              Cancel Payment &amp; Release Seats
-            </button>
-          )}
+            {step === 'failed' && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleCloseSafe}
+                  className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  Back to Seat Map
+                </button>
+                <button
+                  type="button"
+                  data-testid="retry-checkout-btn"
+                  onClick={() => {
+                    setStep('payment_options');
+                    setFailureReason(null);
+                    setErrorMsg(null);
+                  }}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-slate-950 py-2.5 text-sm font-bold text-white hover:bg-slate-800 cursor-pointer"
+                >
+                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  <span>Try Payment Again</span>
+                </button>
+              </>
+            )}
 
-          {step === 'failed' && (
-            <>
-              <button
-                type="button"
-                onClick={handleCloseSafe}
-                className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                Back to Seat Map
-              </button>
-              <button
-                type="button"
-                data-testid="retry-checkout-btn"
-                onClick={() => {
-                  setStep('details');
-                  setFailureReason(null);
-                  setErrorMsg(null);
-                }}
-                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-slate-950 py-2.5 text-sm font-bold text-white hover:bg-slate-800 cursor-pointer"
-              >
-                <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                <span>Try Payment Again</span>
-              </button>
-            </>
-          )}
-
-          {step === 'offline_demo' && (
-            <>
-              <button
-                type="button"
-                onClick={handleCloseSafe}
-                className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                data-testid="issue-offline-demo-btn"
-                onClick={handleConfirmOfflineDemo}
-                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-amber-600 py-2.5 text-sm font-bold text-white hover:bg-amber-500 cursor-pointer"
-              >
-                <span>Issue DEMO Ticket (Unverified)</span>
-              </button>
-            </>
-          )}
-        </div>
+            {step === 'offline_demo' && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleCloseSafe}
+                  className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  data-testid="issue-offline-demo-btn"
+                  onClick={handleConfirmOfflineDemo}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-amber-600 py-2.5 text-sm font-bold text-white hover:bg-amber-500 cursor-pointer"
+                >
+                  <span>Issue DEMO Ticket (Unverified)</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
 }
+

@@ -5,7 +5,6 @@ import {
   Loader2,
   Play,
   View,
-  X,
 } from 'lucide-react';
 import type { EventItem, VenueLocationOption } from '../data/events';
 import {
@@ -30,13 +29,12 @@ import SeatMap2D from './booking/SeatMap2D';
 const SecureCheckoutModal = lazy(() => import('./SecureCheckoutModal'));
 const TicketPassModal = lazy(() => import('./TicketPassModal'));
 
-const HINT_STORAGE_KEY = 'meridian_3d_hint_dismissed';
-
 interface VenueBookingViewProps {
   event: EventItem;
   venueChoice: VenueLocationOption;
   showtime: string;
   bookedSeatIds: string[];
+  myBookedSeatIds?: string[];
   customerRawPhone?: string;
   onChangeShowtime: (showtime: string) => void;
   onBack: () => void;
@@ -51,6 +49,7 @@ export default function VenueBookingView({
   venueChoice,
   showtime,
   bookedSeatIds,
+  myBookedSeatIds = [],
   customerRawPhone = '',
   onChangeShowtime,
   onBack,
@@ -62,16 +61,10 @@ export default function VenueBookingView({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [serverBookedIds, setServerBookedIds] = useState<string[]>([]);
   const [cloudBookedIds, setCloudBookedIds] = useState<string[]>([]);
+  const [sessionMyBookedIds, setSessionMyBookedIds] = useState<string[]>([]);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [sceneReady, setSceneReady] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
-  const [gestureHintOpen, setGestureHintOpen] = useState(() => {
-    try {
-      return typeof window !== 'undefined' && window.localStorage.getItem(HINT_STORAGE_KEY) !== '1';
-    } catch {
-      return true;
-    }
-  });
   const [activePreset, setActivePreset] = useState<'overview' | 'front' | 'seat' | 'section' | null>(
     'overview'
   );
@@ -108,6 +101,7 @@ export default function VenueBookingView({
     let active = true;
     setServerBookedIds([]);
     setCloudBookedIds([]);
+    setSessionMyBookedIds([]);
 
     fetch(
       `/api/slots/${encodeURIComponent(event.id)}/${encodeURIComponent(
@@ -157,9 +151,14 @@ export default function VenueBookingView({
     };
   }, [event.id, venueChoice.id, showtime, slotKey]);
 
+  const myBookedSet = useMemo(
+    () => new Set([...myBookedSeatIds, ...sessionMyBookedIds]),
+    [myBookedSeatIds, sessionMyBookedIds]
+  );
+
   const mergedBookedSet = useMemo(
-    () => new Set([...bookedSeatIds, ...serverBookedIds, ...cloudBookedIds]),
-    [bookedSeatIds, serverBookedIds, cloudBookedIds]
+    () => new Set([...bookedSeatIds, ...serverBookedIds, ...cloudBookedIds, ...myBookedSet]),
+    [bookedSeatIds, serverBookedIds, cloudBookedIds, myBookedSet]
   );
 
   // Auto-deselect any seat that just got locked by another user in real time
@@ -197,10 +196,13 @@ export default function VenueBookingView({
   const displaySeats: SeatData[] = useMemo(() => {
     const selSet = new Set(selectedIds);
     return baseSeats.map((seat) => {
+      if (myBookedSet.has(seat.id)) {
+        return { ...seat, status: 'booked', bookedByMe: true };
+      }
       if (seat.status === 'booked') return seat;
       return selSet.has(seat.id) ? { ...seat, status: 'selected' } : seat;
     });
-  }, [baseSeats, selectedIds]);
+  }, [baseSeats, selectedIds, myBookedSet]);
 
   const selectedSeats = useMemo(() => {
     const byId = new Map(displaySeats.map((s) => [s.id, s]));
@@ -231,12 +233,14 @@ export default function VenueBookingView({
       ? 'theater'
       : event.venueType === 'football'
       ? 'stadium'
+      : event.venueType === 'cricket'
+      ? 'cricket stadium'
       : 'arena';
 
   const primaryCtaClass =
     event.venueType === 'cinema'
       ? 'bg-rose-600 hover:bg-rose-500 text-white'
-      : event.venueType === 'football'
+      : event.venueType === 'football' || event.venueType === 'cricket'
       ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
       : event.venueType === 'basketball'
       ? 'bg-orange-600 hover:bg-orange-500 text-white'
@@ -245,18 +249,9 @@ export default function VenueBookingView({
   useEffect(() => {
     if (viewMode !== '3d' || webglError) return;
     setSceneReady(false);
-    const fallbackTimer = window.setTimeout(() => setSceneReady(true), 3000);
+    const fallbackTimer = window.setTimeout(() => setSceneReady(true), 2200);
     return () => window.clearTimeout(fallbackTimer);
   }, [event.id, venueChoice.id, viewMode, webglError]);
-
-  const dismissGestureHint = () => {
-    setGestureHintOpen(false);
-    try {
-      window.localStorage.setItem(HINT_STORAGE_KEY, '1');
-    } catch {
-      // ignore storage failure
-    }
-  };
 
   const handleToggleSeat = (seatId: string) => {
     setSelectedIds((prev) =>
@@ -336,10 +331,10 @@ export default function VenueBookingView({
   }, [paymentModalOpen, issuedTicket, isSeatedMode, mobileSheetOpen]);
 
   const handleBookingSuccess = (confirmed: ConfirmedBooking) => {
+    const newlyBookedIds = confirmed.seats.map((s) => s.id);
     onBookingConfirmed(confirmed);
-    setServerBookedIds((prev) =>
-      Array.from(new Set([...prev, ...confirmed.seats.map((s) => s.id)]))
-    );
+    setServerBookedIds((prev) => Array.from(new Set([...prev, ...newlyBookedIds])));
+    setSessionMyBookedIds((prev) => Array.from(new Set([...prev, ...newlyBookedIds])));
     setSelectedIds([]);
     setSeatedSeatId(null);
     setActiveTierKey(null);
@@ -406,42 +401,38 @@ export default function VenueBookingView({
         </div>
       )}
 
-      {viewMode === '3d' && !webglError && sceneReady && gestureHintOpen && !isSeatedMode && (
-        <div
-          role="note"
-          className="pointer-events-auto fixed left-1/2 top-20 z-20 flex w-[calc(100vw-24px)] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-xl border border-amber-400/35 bg-[#0e1526]/95 px-3.5 py-2 text-xs text-slate-100 shadow-xl lg:left-[calc((100vw-384px)/2)] lg:top-24"
-        >
-          <span className="leading-snug">
-            <strong className="text-amber-300">Tip:</strong> Drag to rotate · Pinch or scroll to zoom · Tap a blue seat
-          </span>
-          <button
-            type="button"
-            onClick={dismissGestureHint}
-            aria-label="Dismiss 3D controls tip"
-            className="inline-flex h-7 shrink-0 items-center justify-center rounded-lg bg-white/10 px-2 text-[11px] font-bold text-white hover:bg-white/20 cursor-pointer"
-          >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      )}
-
-      <header className="pointer-events-none fixed left-2.5 right-2.5 top-2.5 z-20 lg:left-6 lg:right-auto lg:top-5 lg:max-w-[calc(100vw-408px)]">
-        <div className="flex items-start gap-2 sm:gap-3">
+      <header className="pointer-events-none fixed left-2.5 right-2.5 top-2.5 z-20 lg:left-5 lg:right-auto lg:top-4 lg:max-w-[calc(100vw-400px)]">
+        <div className="flex items-center gap-2 sm:gap-2.5">
           <button
             type="button"
             data-testid="back-to-events-btn"
             onClick={onBack}
-            className="pointer-events-auto inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-xs font-bold text-slate-900 whitespace-nowrap shadow-lg hover:bg-slate-100 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
+            className="pointer-events-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-xs font-bold text-slate-900 whitespace-nowrap shadow-lg hover:bg-slate-100 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Events</span>
+            <span>Back</span>
           </button>
 
-          <div className="pointer-events-auto min-w-0 flex-1 rounded-xl border border-slate-200/90 bg-white/95 px-3 py-2 text-slate-900 shadow-lg sm:flex-initial sm:px-4 sm:py-2.5">
+          <div className="pointer-events-auto min-w-0 flex-1 rounded-xl border border-slate-200/90 bg-white/95 px-3 py-1.5 text-slate-900 shadow-lg sm:flex-initial sm:px-3.5 sm:py-2">
             <div className="flex items-center justify-between gap-2">
-              <h1 className="font-display text-sm font-bold tracking-tight text-slate-950 sm:text-lg leading-tight truncate">
-                {event.title}
-              </h1>
+              <div className="min-w-0">
+                <h1 className="font-display text-sm font-bold tracking-tight text-slate-950 sm:text-base leading-tight truncate">
+                  {event.title}
+                </h1>
+                <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-700 truncate">
+                  <span className="truncate font-semibold text-slate-900">{venueShortName}</span>
+                  <span aria-hidden="true" className="text-slate-400">·</span>
+                  <span className="font-mono font-semibold text-rose-700 shrink-0">{showtime}</span>
+                  <span aria-hidden="true" className="hidden sm:inline text-slate-400">·</span>
+                  <span
+                    id="available-count-label"
+                    className="hidden sm:inline tabular-nums text-slate-600 shrink-0"
+                  >
+                    {availableCount} open
+                  </span>
+                </div>
+              </div>
+
               <div className="flex shrink-0 items-center gap-1.5">
                 {event.venueType === 'cinema' && onWatchMovieClip && (
                   <button
@@ -464,58 +455,18 @@ export default function VenueBookingView({
                     {viewMode === '3d' ? (
                       <>
                         <Grid2x2 className="h-3 w-3 text-sky-300" aria-hidden="true" />
-                        <span>2D Map</span>
+                        <span>2D</span>
                       </>
                     ) : (
                       <>
                         <View className="h-3 w-3 text-amber-300" aria-hidden="true" />
-                        <span>3D View</span>
+                        <span>3D</span>
                       </>
                     )}
                   </button>
                 )}
               </div>
             </div>
-
-            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-700 sm:mt-1 sm:text-xs truncate">
-              <span className="truncate font-semibold text-slate-900">{venueShortName}</span>
-              <span aria-hidden="true" className="text-slate-500">·</span>
-              <span className="hidden sm:inline font-medium text-slate-700 shrink-0">
-                {event.dateLabel}
-              </span>
-              <span aria-hidden="true" className="hidden sm:inline text-slate-500">·</span>
-              <span className="font-mono font-semibold text-rose-700 shrink-0">{showtime}</span>
-              <span aria-hidden="true" className="hidden sm:inline text-slate-500">·</span>
-              <span
-                id="available-count-label"
-                className="hidden sm:inline tabular-nums text-slate-700 shrink-0"
-              >
-                {availableCount} / {displaySeats.length} open
-              </span>
-            </div>
-
-            {venueChoice.showtimes.length > 1 && (
-              <div className="mt-2 hidden sm:flex items-center gap-1.5">
-                {venueChoice.showtimes.map((st) => {
-                  const isCurrent = st === showtime;
-                  return (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => handleSwitchShowtime(st)}
-                      aria-pressed={isCurrent}
-                      className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                        isCurrent
-                          ? 'bg-slate-950 text-white'
-                          : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
-                      }`}
-                    >
-                      {st}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
         </div>
 
@@ -541,7 +492,6 @@ export default function VenueBookingView({
           overviewLabel={camLabels.overview}
           frontLabel={camLabels.front}
           sightlineLabel={camLabels.sightline}
-          hallOrGround={venueChoice.hallOrGround}
           onPreset={(mode, tierKey) => handleCameraPreset(mode, tierKey)}
           onLeaveSeat={handleLeaveSeat}
           onSwitchTo2D={() => setViewMode('2d')}
@@ -551,6 +501,8 @@ export default function VenueBookingView({
       <BookingSidebar
         venueChoice={venueChoice}
         eventDateLabel={event.dateLabel}
+        showtime={showtime}
+        onChangeShowtime={handleSwitchShowtime}
         venueNoun={venueNoun}
         tiers={tiers}
         selectedSeats={selectedSeats}
@@ -568,7 +520,6 @@ export default function VenueBookingView({
         webglError={webglError}
         tiers={tiers}
         activePreset={activePreset}
-        activeTierKey={activeTierKey}
         isSeatedMode={isSeatedMode}
         seatedSeatId={seatedSeatId}
         selectedSeats={selectedSeats}

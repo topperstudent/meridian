@@ -4,6 +4,7 @@ import {
   AREA_OPTIONS,
   type EventCategory,
   type EventItem,
+  type VenueStyleKey,
   type VenueVibeKey,
 } from '../../data/events';
 import { createFirestoreListing, isFirebaseToken } from '../../services/firestoreService';
@@ -34,16 +35,18 @@ const CATEGORY_PRESETS: Record<
     mid: string;
     vip: string;
     seatCount: string;
+    venueStyle: VenueStyleKey;
   }
 > = {
   Movies: {
-    hall: 'IMAX Laser · Audi 1',
+    hall: 'EPIQ Laser · Audi 1',
     features: 'Dolby Atmos · Curved Projection · Royal Recliners',
     showtimes: '17:30, 20:45',
     front: '380',
     mid: '620',
     vip: '1050',
     seatCount: '158',
+    venueStyle: 'epiq_slope',
   },
   Football: {
     hall: 'Main Pitch · West Stand',
@@ -53,6 +56,17 @@ const CATEGORY_PRESETS: Record<
     mid: '1600',
     vip: '3400',
     seatCount: '232',
+    venueStyle: 'bowl_night',
+  },
+  Cricket: {
+    hall: 'Daylight Oval · 22-Yard Pitch',
+    features: 'Daylight Sky Canopy · 360° Bowl · VIP Pavilion',
+    showtimes: '14:30 IST, 19:30 IST',
+    front: '900',
+    mid: '1800',
+    vip: '4200',
+    seatCount: '240',
+    venueStyle: 'cricket_day',
   },
   Basketball: {
     hall: 'Center Court · Hardwood 4D Bowl',
@@ -62,6 +76,7 @@ const CATEGORY_PRESETS: Record<
     mid: '1600',
     vip: '3600',
     seatCount: '200',
+    venueStyle: 'hoops_dome',
   },
   Shows: {
     hall: 'Main Pavilion · Thrust Stage',
@@ -71,6 +86,7 @@ const CATEGORY_PRESETS: Record<
     mid: '1300',
     vip: '2600',
     seatCount: '258',
+    venueStyle: 'concert_bowl',
   },
 };
 
@@ -92,6 +108,7 @@ export default function PartnerCreateForm({
   const [hallOrGround, setHallOrGround] = useState(CATEGORY_PRESETS.Movies.hall);
   const [features, setFeatures] = useState(CATEGORY_PRESETS.Movies.features);
   const [vibe, setVibe] = useState<VenueVibeKey>('crimson');
+  const [venueStyle, setVenueStyle] = useState<VenueStyleKey>('epiq_slope');
   const [showtimesText, setShowtimesText] = useState(CATEGORY_PRESETS.Movies.showtimes);
   const [seatCount, setSeatCount] = useState(CATEGORY_PRESETS.Movies.seatCount);
   const [priceFront, setPriceFront] = useState(CATEGORY_PRESETS.Movies.front);
@@ -101,14 +118,7 @@ export default function PartnerCreateForm({
 
   const handleCategoryChange = (nextCat: EventCategory) => {
     setCategory(nextCat);
-    const preset =
-      nextCat === 'Movies'
-        ? CATEGORY_PRESETS.Movies
-        : nextCat === 'Football'
-        ? CATEGORY_PRESETS.Football
-        : nextCat === 'Basketball'
-        ? CATEGORY_PRESETS.Basketball
-        : CATEGORY_PRESETS.Shows;
+    const preset = CATEGORY_PRESETS[nextCat];
     setHallOrGround(preset.hall);
     setFeatures(preset.features);
     setShowtimesText(preset.showtimes);
@@ -116,6 +126,7 @@ export default function PartnerCreateForm({
     setPriceFront(preset.front);
     setPriceMid(preset.mid);
     setPriceVip(preset.vip);
+    setVenueStyle(preset.venueStyle);
   };
 
   const tierLabels = useMemo(() => {
@@ -126,12 +137,15 @@ export default function PartnerCreateForm({
         ? 'cinema'
         : category === 'Football'
         ? 'football'
+        : category === 'Cricket'
+        ? 'cricket'
         : category === 'Basketball'
         ? 'basketball'
         : 'show';
 
     if (targetType === 'cinema') return ['Standard (₹)', 'Club (₹)', 'Recliner (₹)'];
     if (targetType === 'football') return ['Upper Stand (₹)', 'Lower (₹)', 'Pitch VIP (₹)'];
+    if (targetType === 'cricket') return ['Upper Deck (₹)', 'Lower Bowl (₹)', 'Pavilion VIP (₹)'];
     if (targetType === 'basketball') return ['Upper Deck (₹)', 'Lower Bowl (₹)', 'Courtside (₹)'];
     return ['Balcony (₹)', 'Lower Bowl (₹)', 'VIP Floor (₹)'];
   }, [mode, existingEventId, events, category]);
@@ -159,6 +173,7 @@ export default function PartnerCreateForm({
         hallOrGround,
         features,
         vibe,
+        venueStyle,
         showtimes: parsedShowtimes,
         seatCount: Math.max(40, Math.min(400, Math.round(Number(seatCount) || 160))),
         tierPrices: {
@@ -274,8 +289,8 @@ export default function PartnerCreateForm({
           <>
             <div>
               <span id="listing-category-label" className="block text-xs font-semibold text-slate-800">Category</span>
-              <div role="group" aria-labelledby="listing-category-label" className="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                {(['Movies', 'Football', 'Basketball', 'Shows'] as const).map((cat) => (
+              <div role="group" aria-labelledby="listing-category-label" className="mt-1.5 grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                {(['Movies', 'Football', 'Cricket', 'Basketball', 'Shows'] as const).map((cat) => (
                   <button
                     key={cat}
                     type="button"
@@ -289,7 +304,7 @@ export default function PartnerCreateForm({
                   >
                     {cat === 'Movies' ? (
                       <Film className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    ) : cat === 'Football' || cat === 'Basketball' ? (
+                    ) : cat === 'Football' || cat === 'Cricket' || cat === 'Basketball' ? (
                       <Trophy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     ) : (
                       <Music className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -298,6 +313,27 @@ export default function PartnerCreateForm({
                   </button>
                 ))}
               </div>
+
+        <div>
+          <label htmlFor="listing-venue-style" className="block text-xs font-semibold text-slate-800">
+            3D Venue Architecture
+          </label>
+          <select
+            id="listing-venue-style"
+            value={venueStyle}
+            onChange={(e) => setVenueStyle(e.target.value as VenueStyleKey)}
+            className="mt-1 min-h-[42px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-950 focus:border-slate-950 focus:outline-none"
+          >
+            <option value="epiq_slope">Cinema · E-SQUARE EPIQ Slope</option>
+            <option value="luxury_dome">Cinema · Luxury Chandelier Dome</option>
+            <option value="imax_classic">Cinema · Classic IMAX Multiplex</option>
+            <option value="bowl_night">Football · Oval Night Bowl + Golden Arcade</option>
+            <option value="box_stadium">Football · Compact 4-Sided Box Stadium</option>
+            <option value="cricket_day">Cricket · Open-Sky Daylight Oval</option>
+            <option value="hoops_dome">Basketball · Pro Hardwood Arena</option>
+            <option value="concert_bowl">Concert · 360° Arena Stage</option>
+          </select>
+        </div>
             </div>
 
             <div>
@@ -306,6 +342,8 @@ export default function PartnerCreateForm({
                   ? 'Movie Title'
                   : category === 'Football'
                   ? 'Football Match Fixture (e.g. Goa FC vs Chennaiyin)'
+                  : category === 'Cricket'
+                  ? 'Cricket Match Fixture (e.g. India vs Australia)'
                   : category === 'Basketball'
                   ? 'Basketball Match (e.g. Mumbai Surge vs Pune Hoop)'
                   : 'Concert / Show Title'}
@@ -320,6 +358,8 @@ export default function PartnerCreateForm({
                     ? 'e.g. Chhaava IMAX'
                     : category === 'Football'
                     ? 'e.g. FC Goa vs Odisha FC'
+                    : category === 'Cricket'
+                    ? 'e.g. IND vs AUS · 2nd T20I'
                     : category === 'Basketball'
                     ? 'e.g. Mumbai Surge vs Bengaluru Ballers'
                     : 'e.g. Arijit Symphony Live'

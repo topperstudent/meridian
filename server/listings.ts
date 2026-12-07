@@ -5,8 +5,20 @@ import {
   type EventCategory,
   type EventItem,
   type VenueLocationOption,
+  type VenueStyleKey,
   type VenueVibeKey,
 } from '../src/data/events.ts';
+
+const VALID_VENUE_STYLES: ReadonlySet<VenueStyleKey> = new Set([
+  'imax_classic',
+  'epiq_slope',
+  'luxury_dome',
+  'bowl_night',
+  'box_stadium',
+  'cricket_day',
+  'hoops_dome',
+  'concert_bowl',
+]);
 import {
   categoryToVenueType,
   cloneDefaultEvents,
@@ -434,6 +446,7 @@ export class PartnerListingService {
       hallOrGround: venue.hallOrGround,
       features: venue.features,
       vibe: venue.vibe,
+      ...(venue.venueStyle ? { venueStyle: venue.venueStyle } : {}),
       showtimes: venue.showtimes,
       ...(typeof venue.seatCount === 'number' ? { seatCount: venue.seatCount } : {}),
       tierPrices: venue.tierPrices ?? defaultTiersForVenue(ev.venueType),
@@ -533,6 +546,9 @@ export class PartnerListingService {
     const cleanSeatCount =
       rawSeatCount !== undefined ? Math.max(40, Math.min(400, rawSeatCount)) : undefined;
 
+    const venueStyle: VenueStyleKey | undefined =
+      input.venueStyle && VALID_VENUE_STYLES.has(input.venueStyle) ? input.venueStyle : undefined;
+
     const venueId = `v_${slugify(venueName)}_${crypto.randomBytes(3).toString('hex')}`;
     const newVenue: VenueLocationOption = {
       id: venueId,
@@ -541,6 +557,7 @@ export class PartnerListingService {
       hallOrGround,
       features: features.length >= 2 ? features : '3D Interactive Sightlines · Verified Seating',
       vibe,
+      ...(venueStyle ? { venueStyle } : {}),
       distanceKmByArea,
       showtimes: cleanShowtimes,
       ...(cleanSeatCount !== undefined ? { seatCount: cleanSeatCount } : {}),
@@ -562,7 +579,8 @@ export class PartnerListingService {
       );
     } else {
       const category: EventCategory =
-        input.category && ['Movies', 'Football', 'Basketball', 'Shows'].includes(input.category)
+        input.category &&
+        ['Movies', 'Football', 'Cricket', 'Basketball', 'Shows'].includes(input.category)
           ? input.category
           : 'Movies';
       const title = typeof input.title === 'string' ? input.title.trim() : '';
@@ -576,7 +594,7 @@ export class PartnerListingService {
       const minP = Math.min(tierCheck.clean.front, tierCheck.clean.mid, tierCheck.clean.vip);
 
       let matchMeta: EventItem['matchMeta'];
-      if (venueType === 'football' || venueType === 'basketball') {
+      if (venueType === 'football' || venueType === 'basketball' || venueType === 'cricket') {
         const parts = title.split(/\s+vs\s+/i);
         const home = (input.homeTeam || parts[0] || 'Home Squad').trim().slice(0, 28);
         const away = (input.awayTeam || parts[1] || 'Visitors').trim().slice(0, 28);
@@ -584,13 +602,16 @@ export class PartnerListingService {
           competition:
             venueType === 'basketball'
               ? 'PRO HARDWOOD SERIES · LIVE FIXTURE'
+              : venueType === 'cricket'
+              ? 'CRICKET STADIUM SERIES · LIVE FIXTURE'
               : 'PARTNER MATCHDAY · FLOODLIGHT FIXTURE',
           homeTeam: home,
           awayTeam: away,
           homeShort: home.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'HOME',
           awayShort: away.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'AWAY',
           homeColor: '#0284c7',
-          awayColor: venueType === 'basketball' ? '#ea580c' : '#e11d48',
+          awayColor:
+            venueType === 'basketball' ? '#ea580c' : venueType === 'cricket' ? '#eab308' : '#e11d48',
         };
       }
 
@@ -697,6 +718,9 @@ export class PartnerListingService {
     }
     if (updates.vibe && ['crimson', 'cobalt', 'emerald'].includes(updates.vibe)) {
       venue.vibe = updates.vibe;
+    }
+    if (updates.venueStyle && VALID_VENUE_STYLES.has(updates.venueStyle)) {
+      venue.venueStyle = updates.venueStyle;
     }
     if (Array.isArray(updates.showtimes)) {
       const cleanSt = Array.from(

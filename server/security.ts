@@ -7,6 +7,7 @@ import {
   generateVenueSeats,
   validateCustomerDetails,
   type ConfirmedBooking,
+  type PaymentMethodType,
   type PricingResult,
   type SeatData,
 } from '../src/utils/bookingLogic.ts';
@@ -83,6 +84,46 @@ export interface BookingStoreSnapshot {
   seatLocks?: SeatLockRecord[];
 }
 
+export interface PartnerPaymentRecord {
+  bookingId: string;
+  eventId: string;
+  eventTitle: string;
+  venueId: string;
+  venueName: string;
+  showtime: string;
+  seatCount: number;
+  seatIds: string[];
+  subtotal: number;
+  bookingFee: number;
+  total: number;
+  paymentMethod: PaymentMethodType;
+  paymentStatus: 'paid_test' | 'demo' | 'cancelled' | 'redeemed';
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  verifiedPhoneMasked: string;
+  createdAt: string;
+  isDemo: boolean;
+}
+
+export interface PartnerPaymentsSummary {
+  grossRevenue: number;
+  platformFees: number;
+  netPayout: number;
+  paidCount: number;
+  cancelledCount: number;
+  refundedTotal: number;
+}
+
+const ALLOWED_PAYMENT_METHODS: ReadonlySet<PaymentMethodType> = new Set([
+  'upi',
+  'card',
+  'netbanking',
+  'wallet',
+  'emi',
+  'paylater',
+  'razorpay',
+]);
+
 /** Coordinates OTP customer sessions, atomic seat locks, Razorpay checkout verification, and QR passes. */
 export class BookingSecurityService {
   private readonly secret: string;
@@ -119,8 +160,7 @@ export class BookingSecurityService {
     this.persistPath = options.persistPath;
     this.storage = options.storage;
     this.getRazorpayKeyIdFn =
-      options.getRazorpayKeyId ??
-      (() => (process.env.RAZORPAY_KEY_ID || 'rzp_test_U3y7w81yEE3egg').trim());
+      options.getRazorpayKeyId ?? (() => (process.env.RAZORPAY_KEY_ID || '').trim());
     this.getRazorpayKeySecretFn =
       options.getRazorpayKeySecret ?? (() => (process.env.RAZORPAY_KEY_SECRET || '').trim());
     this.getRazorpayWebhookSecretFn =
@@ -145,7 +185,7 @@ export class BookingSecurityService {
       secret: this.secret,
       otpTtlMs: options.otpTtlMs ?? 5 * 60 * 1000,
       tokenTtlMs: options.tokenTtlMs ?? 15 * 60 * 1000,
-      sessionTtlMs: options.sessionTtlMs ?? 8 * 60 * 60 * 1000,
+      sessionTtlMs: options.sessionTtlMs ?? 30 * 24 * 60 * 60 * 1000,
       maxAttempts: options.maxAttempts ?? 5,
       rateWindowMs: options.rateWindowMs ?? 10 * 60 * 1000,
       maxSendsPerWindow: options.maxSendsPerWindow ?? 10,
@@ -756,11 +796,8 @@ export class BookingSecurityService {
       return { ok: false, status: sigCheck.status, error: sigCheck.error };
     }
 
-    const allowedMethod =
-      payload.paymentMethod === 'upi' ||
-      payload.paymentMethod === 'card' ||
-      payload.paymentMethod === 'netbanking' ||
-      payload.paymentMethod === 'razorpay'
+    const allowedMethod: PaymentMethodType =
+      payload.paymentMethod && ALLOWED_PAYMENT_METHODS.has(payload.paymentMethod)
         ? payload.paymentMethod
         : 'razorpay';
 
@@ -836,7 +873,7 @@ export class BookingSecurityService {
     opts: {
       paymentId: string;
       orderId: string;
-      paymentMethod: 'upi' | 'card' | 'netbanking' | 'razorpay';
+      paymentMethod: PaymentMethodType;
       paymentStatus: 'paid_test' | 'demo';
       isDemo: boolean;
     }
@@ -988,7 +1025,7 @@ export class BookingSecurityService {
     showtime: string;
     reservedSeats: SeatData[];
     pricing: PricingResult;
-    paymentMethod: 'upi' | 'card' | 'netbanking' | 'razorpay';
+    paymentMethod: PaymentMethodType;
     maskedPhone: string;
     phoneHash: string;
     customerName?: string;
@@ -1052,6 +1089,68 @@ export class BookingSecurityService {
       }
     }
     return out.reverse();
+  }
+
+  public getPartnerPayments(
+    managedVenueIds: ReadonlySet<string>,
+    isAdmin: boolean
+  ): { summary: PartnerPaymentsSummary; transactions: PartnerPaymentRecord[] } {
+    const transactions: PartnerPaymentRecord[] = [];
+    let grossRevenue = 0;
+    let platformFees = 0;
+    let netPayout = 0;
+    let paidCount = 0;
+    let cancelledCount = 0;
+    let refundedTotal = 0;
+
+    for (const b of Array.from(this.confirmedBookings.values()).reverse()) {
+      const venueId = b.venueId ?? '';
+      if (!isAdmin && (!venueId || !managedVenueIds.has(venueId))) continue;
+
+      const status = b.paymentStatus ?? (b.isDemo ? 'demo' : 'paid_test');
+      if (status === 'cancelled') {
+        cancelledCount += 1;
+        refundedTotal += b.pricing.total;
+      } else {
+        paidCount += 1;
+        grossRevenue += b.pricing.total;
+        platformFees += b.pricing.bookingFee;
+        netPayout += b.pricing.subtotal;
+      }
+
+      transactions.push({
+        bookingId: b.bookingId,
+        eventId: b.eventId,
+        eventTitle: b.eventTitle,
+        venueId,
+        venueName: b.venueName,
+        showtime: b.showtime,
+        seatCount: b.seats.length,
+        seatIds: b.seats.map((s) => s.id),
+        subtotal: b.pricing.subtotal,
+        bookingFee: b.pricing.bookingFee,
+        total: b.pricing.total,
+        paymentMethod: b.paymentMethod ?? 'razorpay',
+        paymentStatus: status,
+        ...(b.razorpayOrderId ? { razorpayOrderId: b.razorpayOrderId } : {}),
+        ...(b.razorpayPaymentId ? { razorpayPaymentId: b.razorpayPaymentId } : {}),
+        verifiedPhoneMasked: b.verifiedPhoneMasked ?? 'Protected',
+        createdAt: b.createdAt,
+        isDemo: Boolean(b.isDemo),
+      });
+    }
+
+    return {
+      summary: {
+        grossRevenue,
+        platformFees,
+        netPayout,
+        paidCount,
+        cancelledCount,
+        refundedTotal,
+      },
+      transactions,
+    };
   }
 
   public cancelBooking(
